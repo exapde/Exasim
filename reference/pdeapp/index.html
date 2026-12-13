@@ -1,0 +1,5363 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="High-order discontinuous Galerkin PDE solvers in C++ with symbolic code generation and Kokkos backend portability (CPU / GPU / MPI).">
+      
+      
+      
+      
+        <link rel="prev" href="../">
+      
+      
+        <link rel="next" href="../pdemodel/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
+    
+    
+      
+        <title>pdeapp fields - Exasim</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#pdeapp-reference" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Exasim" class="md-header__button md-logo" aria-label="Exasim" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Exasim
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              pdeapp fields
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/MIT-PSAAP-IV/Exasim" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    MIT-PSAAP-IV/Exasim
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Exasim" class="md-nav__button md-logo" aria-label="Exasim" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Exasim
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/MIT-PSAAP-IV/Exasim" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    MIT-PSAAP-IV/Exasim
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+          
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../usage-modes/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Getting started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../install/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Installation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/ai-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI-assisted installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/quick-install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Installation (Recommended)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/superbuild-cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CPU Installation via Superbuild
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/superbuild-troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting Superbuild Failures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/manual-dependencies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manual Dependency Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/common/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Common manual dependency steps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPU Installation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Platform: macOS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/linux-cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Platform: Linux CPU
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/linux-nvidia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Platform: Linux NVIDIA GPU
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/linux-amd/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Platform: Linux AMD GPU
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/hpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HPC: build chain & options
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/frontier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HPC: Frontier
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/tuolumne/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HPC: Tuolumne
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/generic-hpc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HPC: Generic
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install/verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Verification and Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../text2code-applications/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Text2Code Applications
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Text2Code Applications
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../text2code-applications/pdeapp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pdeapp.txt guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../text2code-applications/pdemodel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pdemodel.txt guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../text2code-applications/modeling-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PDE modeling guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../text2code-applications/application-setup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Application setup guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../text2code-applications/workflow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflow and troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../text2code-applications/advanced/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Advanced topics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../text2code-applications/reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference gateway
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../frontends/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frontends
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Frontends
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/data-structures/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core data structures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/preprocessing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preprocessing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/pdemodel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pdemodel abstraction
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/mesh-and-geometry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mesh and geometry
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/execution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Execution workflow
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/postprocessing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Postprocessing and visualization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../frontends/api-reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../usage-modes/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Application Modes
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Application Modes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../usage-modes/builtin/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Built-in library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../usage-modes/external-builtin/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    External built-in library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../usage-modes/shared-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shared library
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../usage-modes/parameter-sweeps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parameter sweeps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../usage-modes/postprocessing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Postprocessing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../physics-models/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Physics Models
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Physics Models
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/modelc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ModelC
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/modeld/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ModelD
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/modelw/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ModelW
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/comparison/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model comparison
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/auxiliary-equations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Auxiliary equations through w
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/equations-of-state/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equations of state
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/external-variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    External variables through v
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/artificial-viscosity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Artificial viscosity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/multiphysics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multiphysics problems
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/multi-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Multi-model problems
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../physics-models/examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Worked examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../theory/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Theory
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Theory
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/dg-methods/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DG methods
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/ldg/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LDG
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/hdg/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HDG
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/temporal-discretization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Temporal discretization
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/nonlinear-solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Nonlinear solvers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/linear-solvers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Linear solvers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/preconditioning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Preconditioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/parallel-computing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parallel computing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/gpu-computing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPU computing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/scalability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Scalability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/algorithmic-flow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Algorithmic flow
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/ldg-formulation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LDG implementation deep dive
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/block-diagonal-jacobian/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Block-diagonal Jacobian
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../theory/references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    References
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_9" id="__nav_9_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pdeapp fields
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pdeapp fields
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#syntax" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Syntax
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#required-pdeapptxt-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Required pdeapp.txt Keys
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#problem-definition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Problem Definition
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#paths-and-generated-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paths and Generated Data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mesh-and-dimensions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mesh and Dimensions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#discretization-and-time-integration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Discretization and Time Integration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#solver-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Solver Configuration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#physics-parameters-and-sweeps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Physics Parameters and Sweeps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#boundary-and-interface-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Boundary and Interface Configuration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stabilization-closure-and-av" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stabilization, Closure, and AV
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#synthetic-turbulence-and-dae" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Synthetic Turbulence and DAE
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#output-and-postprocessing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output and Postprocessing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#minimal-pdeapptxt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Minimal pdeapp.txt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#complete-style-example-fragment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Complete-Style Example Fragment
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pdemodel/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    pdemodel syntax
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../model-contract/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model contract
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../model-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../equations-of-state/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equations of state
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../boundary-conditions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Boundary conditions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../source-terms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Source terms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../auxiliary-equations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Auxiliary equations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../parameter-sweeps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parameter sweeps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../postprocessing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Postprocessing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../text2code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Text2Code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cmake/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CMake targets & options
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../enzyme/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Enzyme JVPs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Glossary
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../driving-the-solver/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Driving the solver (C++ API)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../internals/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Internals
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_11" id="__nav_11_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_11">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Internals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/repository-structure/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository structure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/code-generation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Code generation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/frontends/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frontends
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Backend
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/runtime/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/gpu-implementation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPU implementation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/mpi-implementation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MPI implementation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/baselines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Baselines
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/known-divergences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Known divergences
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/development-workflow/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development workflow
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/coding-guidelines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coding guidelines
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/ci-and-validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CI and validation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../internals/references/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    References
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#syntax" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Syntax
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#required-pdeapptxt-keys" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Required pdeapp.txt Keys
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#problem-definition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Problem Definition
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#paths-and-generated-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paths and Generated Data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mesh-and-dimensions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Mesh and Dimensions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#discretization-and-time-integration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Discretization and Time Integration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#solver-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Solver Configuration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#physics-parameters-and-sweeps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Physics Parameters and Sweeps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#boundary-and-interface-configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Boundary and Interface Configuration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stabilization-closure-and-av" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stabilization, Closure, and AV
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#synthetic-turbulence-and-dae" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Synthetic Turbulence and DAE
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#output-and-postprocessing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output and Postprocessing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#minimal-pdeapptxt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Minimal pdeapp.txt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#complete-style-example-fragment" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Complete-Style Example Fragment
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="pdeapp-reference">pdeapp Reference<a class="headerlink" href="#pdeapp-reference" title="Permanent link">&para;</a></h1>
+<p><code>pdeapp.txt</code> is the Text2Code application configuration file. It is a flat
+list of assignments read by <code>text2code/text2code/readpdeapp.cpp</code>. The same
+conceptual fields also appear in MATLAB/Python/Julia <code>pde</code> structures, but not
+every frontend field is parsed from <code>pdeapp.txt</code>.</p>
+<p>For model equations, see <a href="../pdemodel/">pdemodel reference</a> and
+<a href="../../physics-models/">Physics Models</a>.</p>
+<h2 id="syntax">Syntax<a class="headerlink" href="#syntax" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>key = value;
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>key = [1, 2, 3];
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>key = ["expr1", "expr2"];
+</code></pre></div>
+<p>Supported forms:</p>
+<ul>
+<li>Strings use double quotes.</li>
+<li>Numeric lists use square brackets.</li>
+<li><code>repeat(value, count)</code> is supported inside numeric lists.</li>
+<li><code>physicsparamcases</code> supports bracketed rows or semicolon-separated rows.</li>
+<li>Statements end with <code>;</code>.</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">Integer versus floating-point parsing</p>
+<p>The parser stores a scalar as floating-point only when the text contains
+<code>.</code> or <code>e</code>. Use <code>time = 0.0;</code>, not <code>time = 0;</code>, when setting a floating
+field.</p>
+</div>
+<h2 id="required-pdeapptxt-keys">Required <code>pdeapp.txt</code> Keys<a class="headerlink" href="#required-pdeapptxt-keys" title="Permanent link">&para;</a></h2>
+<p>The Text2Code parser errors if any of these keys are missing:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model</code></td>
+<td>string</td>
+<td>Model formulation: <code>ModelC</code>, <code>ModelD</code>, or <code>ModelW</code>.</td>
+</tr>
+<tr>
+<td><code>modelfile</code></td>
+<td>string</td>
+<td>Path to <code>pdemodel.txt</code>.</td>
+</tr>
+<tr>
+<td><code>meshfile</code></td>
+<td>string</td>
+<td>Path to binary mesh input.</td>
+</tr>
+<tr>
+<td><code>discretization</code></td>
+<td>string</td>
+<td><code>ldg</code> or <code>hdg</code>.</td>
+</tr>
+<tr>
+<td><code>platform</code></td>
+<td>string</td>
+<td><code>cpu</code> or <code>gpu</code>.</td>
+</tr>
+<tr>
+<td><code>mpiprocs</code></td>
+<td>int</td>
+<td>Number of MPI ranks intended for generated data.</td>
+</tr>
+<tr>
+<td><code>porder</code></td>
+<td>int</td>
+<td>Polynomial order.</td>
+</tr>
+<tr>
+<td><code>pgauss</code></td>
+<td>int</td>
+<td>Quadrature order/degree used by preprocessing.</td>
+</tr>
+<tr>
+<td><code>physicsparam</code></td>
+<td>list(float)</td>
+<td>Physics parameter vector <code>mu</code>.</td>
+</tr>
+<tr>
+<td><code>tau</code></td>
+<td>list(float)</td>
+<td>Stabilization parameter vector.</td>
+</tr>
+<tr>
+<td><code>boundaryconditions</code></td>
+<td>list(int)</td>
+<td>Boundary-condition code per boundary expression.</td>
+</tr>
+<tr>
+<td><code>boundaryexpressions</code></td>
+<td>list(string)</td>
+<td>Geometric predicates defining boundary IDs.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="problem-definition">Problem Definition<a class="headerlink" href="#problem-definition" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Accepted values / notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model</code></td>
+<td>string</td>
+<td><code>ModelD</code></td>
+<td>Yes</td>
+<td><code>ModelC</code>, <code>ModelD</code>, <code>ModelW</code>.</td>
+</tr>
+<tr>
+<td><code>modelfile</code></td>
+<td>string</td>
+<td><code>pdemodel.txt</code></td>
+<td>Yes</td>
+<td>File path relative to <code>datapath</code> or working directory.</td>
+</tr>
+<tr>
+<td><code>meshfile</code></td>
+<td>string</td>
+<td><code>mesh.bin</code></td>
+<td>Yes</td>
+<td>Binary mesh file read by preprocessing.</td>
+</tr>
+<tr>
+<td><code>discretization</code></td>
+<td>string</td>
+<td><code>ldg</code></td>
+<td>Yes</td>
+<td><code>ldg</code>, <code>LDG</code>, <code>hdg</code>, <code>HDG</code>; sets <code>hybrid</code>.</td>
+</tr>
+<tr>
+<td><code>platform</code></td>
+<td>string</td>
+<td><code>cpu</code></td>
+<td>Yes</td>
+<td><code>cpu</code> or <code>gpu</code>; actual backend also depends on linked executable.</td>
+</tr>
+<tr>
+<td><code>modelnumber</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Positive values suffix <code>datain</code>/<code>dataout</code> directories.</td>
+</tr>
+<tr>
+<td><code>builtinmodelID</code></td>
+<td>int</td>
+<td>unset</td>
+<td>No</td>
+<td>Built-in provider dispatch ID where supported.</td>
+</tr>
+<tr>
+<td><code>runmode</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Runtime mode selector used by solver paths.</td>
+</tr>
+<tr>
+<td><code>debugmode</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td><code>1</code> prints parsed parameters.</td>
+</tr>
+<tr>
+<td><code>linearproblem</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Marks linear problem paths where supported.</td>
+</tr>
+<tr>
+<td><code>subproblem</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Subproblem selector used by coupled workflows.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="paths-and-generated-data">Paths and Generated Data<a class="headerlink" href="#paths-and-generated-data" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exasimpath</code></td>
+<td>string</td>
+<td>auto</td>
+<td>No</td>
+<td>Source/install root used by Text2Code for runtime data discovery.</td>
+</tr>
+<tr>
+<td><code>datapath</code></td>
+<td>string</td>
+<td>path of <code>pdeapp.txt</code> or cwd</td>
+<td>No</td>
+<td>Base directory for <code>datain/</code> and <code>dataout/</code>.</td>
+</tr>
+<tr>
+<td><code>xdgfile</code></td>
+<td>string</td>
+<td>empty</td>
+<td>No</td>
+<td>Optional coordinates/DG nodes input file.</td>
+</tr>
+<tr>
+<td><code>udgfile</code></td>
+<td>string</td>
+<td>empty</td>
+<td>No</td>
+<td>Optional initial <code>udg</code> input file.</td>
+</tr>
+<tr>
+<td><code>vdgfile</code></td>
+<td>string</td>
+<td>empty</td>
+<td>No</td>
+<td>Optional external/other-DG field input file.</td>
+</tr>
+<tr>
+<td><code>wdgfile</code></td>
+<td>string</td>
+<td>empty</td>
+<td>No</td>
+<td>Optional auxiliary <code>w</code> field input file.</td>
+</tr>
+<tr>
+<td><code>uhatfile</code></td>
+<td>string</td>
+<td>empty</td>
+<td>No</td>
+<td>Optional HDG trace input file.</td>
+</tr>
+<tr>
+<td><code>partitionfile</code></td>
+<td>string</td>
+<td>empty</td>
+<td>No</td>
+<td>Optional partition input.</td>
+</tr>
+<tr>
+<td><code>uniformrefinementlevel</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Uniformly refine the input mesh <code>k</code> times before the simulation (each element becomes <code>2^(nd*k)</code> children). Serialized as fixed <code>problem[33]</code>, after <code>stgchem</code>. <code>xdgfile</code>/<code>udgfile</code>/<code>vdgfile</code>/<code>wdgfile</code> are prolongated exactly by the parent's degree-<code>porder</code> interpolant, and new vertices follow the curved <code>xdg</code> geometry when one is given. Works in serial, with <code>mpiprocs &gt; 1</code> (each rank refines its own partition of the coarse mesh), and in text2code. A partition file is given per coarse element. <code>uhatfile</code> is not supported. On curved boundaries without <code>xdgfile</code>, new boundary vertices lie on the straight chord, so boundary expressions need a tolerance that admits them.</td>
+</tr>
+<tr>
+<td><code>gendatain</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Write backend binary input bundle.</td>
+</tr>
+<tr>
+<td><code>gencode</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Generate C++ model code.</td>
+</tr>
+<tr>
+<td><code>writemeshsol</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Write mesh and solution binary data.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="mesh-and-dimensions">Mesh and Dimensions<a class="headerlink" href="#mesh-and-dimensions" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ncu</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Number of primary solution components.</td>
+</tr>
+<tr>
+<td><code>ncv</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Number of external/other-DG components in text parser naming.</td>
+</tr>
+<tr>
+<td><code>ncw</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Number of auxiliary <code>w</code> components.</td>
+</tr>
+<tr>
+<td><code>nsca</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Number of scalar visualization fields.</td>
+</tr>
+<tr>
+<td><code>nvec</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Number of vector visualization fields.</td>
+</tr>
+<tr>
+<td><code>nten</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Number of tensor visualization fields.</td>
+</tr>
+<tr>
+<td><code>nsurf</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Surface output count.</td>
+</tr>
+<tr>
+<td><code>nvqoi</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Volume QoI count.</td>
+</tr>
+<tr>
+<td><code>neb</code></td>
+<td>int</td>
+<td><code>4096</code></td>
+<td>No</td>
+<td>Element block size for batched kernels.</td>
+</tr>
+<tr>
+<td><code>nfb</code></td>
+<td>int</td>
+<td><code>8192</code></td>
+<td>No</td>
+<td>Face block size for batched kernels.</td>
+</tr>
+<tr>
+<td><code>nodetype</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Node distribution selector.</td>
+</tr>
+</tbody>
+</table>
+<p>Some dimensions such as <code>nd</code>, <code>nc</code>, <code>ncq</code>, <code>ncx</code>, and element counts are
+derived from mesh/model preprocessing rather than typically written by hand in
+<code>pdeapp.txt</code>.</p>
+<h2 id="discretization-and-time-integration">Discretization and Time Integration<a class="headerlink" href="#discretization-and-time-integration" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>porder</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>Yes</td>
+<td>Polynomial order.</td>
+</tr>
+<tr>
+<td><code>pgauss</code></td>
+<td>int</td>
+<td><code>2</code></td>
+<td>Yes</td>
+<td>Quadrature order/degree.</td>
+</tr>
+<tr>
+<td><code>temporalscheme</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Temporal scheme selector.</td>
+</tr>
+<tr>
+<td><code>torder</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Time-integration order.</td>
+</tr>
+<tr>
+<td><code>nstage</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Number of stages.</td>
+</tr>
+<tr>
+<td><code>time</code></td>
+<td>float</td>
+<td><code>0.0</code></td>
+<td>No</td>
+<td>Initial time; write with decimal.</td>
+</tr>
+<tr>
+<td><code>dt</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>Time-step sequence; first positive value sets <code>tdep=1</code>.</td>
+</tr>
+<tr>
+<td><code>tdep</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Time-dependent flag; also inferred from <code>dt</code>.</td>
+</tr>
+<tr>
+<td><code>wave</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Wave-model flag used by ModelW-style paths.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="solver-configuration">Solver Configuration<a class="headerlink" href="#solver-configuration" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>nonlinearsolver</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Nonlinear solver selector.</td>
+</tr>
+<tr>
+<td><code>NewtonIter</code></td>
+<td>int</td>
+<td><code>20</code></td>
+<td>No</td>
+<td>Maximum Newton iterations.</td>
+</tr>
+<tr>
+<td><code>NewtonTol</code></td>
+<td>float</td>
+<td><code>1e-6</code></td>
+<td>No</td>
+<td>Newton convergence tolerance.</td>
+</tr>
+<tr>
+<td><code>NLparam</code></td>
+<td>float</td>
+<td><code>0.0</code></td>
+<td>No</td>
+<td>Nonlinear solver parameter.</td>
+</tr>
+<tr>
+<td><code>NLMatrixType</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Nonlinear matrix selector.</td>
+</tr>
+<tr>
+<td><code>linearsolver</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Linear solver selector.</td>
+</tr>
+<tr>
+<td><code>GMRESiter</code></td>
+<td>int</td>
+<td><code>200</code></td>
+<td>No</td>
+<td>Maximum GMRES iterations.</td>
+</tr>
+<tr>
+<td><code>NewtonGMRESfirst</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>GMRES iteration cap for the first Newton iteration of each nonlinear solve, an integer in [1, 100000]; <code>0</code> disables the schedule. Never exceeds <code>GMRESiter</code>. Native HDG Newton solver only: LDG (PTC) and coupled HDG/LDG solves reject a nonzero value.</td>
+</tr>
+<tr>
+<td><code>NewtonGMRESgrowth</code></td>
+<td>float</td>
+<td><code>0.0</code></td>
+<td>No</td>
+<td>With <code>NewtonGMRESfirst = B</code>, caps Newton iteration <code>k</code> at <code>ceil(B*G^k)</code> GMRES iterations, <code>G</code> in (1, 1000]; <code>0</code> caps only the first iteration. Stored in <code>app.bin</code> as a marked trailer after any <code>solversparam</code> extras, so files written without a schedule are unchanged.</td>
+</tr>
+<tr>
+<td><code>GMRESrestart</code></td>
+<td>int</td>
+<td><code>25</code></td>
+<td>No</td>
+<td>GMRES restart length in Text2Code defaults.</td>
+</tr>
+<tr>
+<td><code>GMRESortho</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Orthogonalization selector.</td>
+</tr>
+<tr>
+<td><code>GMREStol</code></td>
+<td>float</td>
+<td><code>1e-3</code></td>
+<td>No</td>
+<td>Linear solver tolerance.</td>
+</tr>
+<tr>
+<td><code>preconditioner</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Preconditioner selector in Text2Code defaults.</td>
+</tr>
+<tr>
+<td><code>precMatrixType</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Preconditioner matrix type selector.</td>
+</tr>
+<tr>
+<td><code>ppdegree</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Polynomial-preconditioner degree.</td>
+</tr>
+<tr>
+<td><code>RBdim</code></td>
+<td>int</td>
+<td><code>5</code></td>
+<td>No</td>
+<td>Reduced-basis preconditioner dimension.</td>
+</tr>
+<tr>
+<td><code>matvecorder</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Matrix-vector approximation order.</td>
+</tr>
+<tr>
+<td><code>matvectol</code></td>
+<td>float</td>
+<td><code>1e-3</code></td>
+<td>No</td>
+<td>Matrix-vector finite-difference tolerance.</td>
+</tr>
+</tbody>
+</table>
+<p>Frontend defaults can differ from Text2Code defaults. For example, MATLAB and
+Python currently initialize <code>GMRESrestart = 100</code>, <code>preconditioner = 1</code>, and
+<code>RBdim = 0</code>.</p>
+<h2 id="physics-parameters-and-sweeps">Physics Parameters and Sweeps<a class="headerlink" href="#physics-parameters-and-sweeps" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>physicsparam</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>Yes</td>
+<td>Runtime physics parameter vector <code>mu</code>.</td>
+</tr>
+<tr>
+<td><code>physicsparamcases</code></td>
+<td>matrix(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>Standalone Text2Code sweep cases; each row has length <code>numel(physicsparam)</code>.</td>
+</tr>
+<tr>
+<td><code>physicsparamwarmstart</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td><code>1</code> reuses previous case solution during standalone sweeps.</td>
+</tr>
+<tr>
+<td><code>externalparam</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>Extra model parameters serialized separately from <code>physicsparam</code>.</td>
+</tr>
+<tr>
+<td><code>tau</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>Yes</td>
+<td>Stabilization parameters.</td>
+</tr>
+<tr>
+<td><code>uinf</code></td>
+<td>frontend field</td>
+<td>frontend default</td>
+<td>No</td>
+<td>Frontend free-stream/reference values; not a Text2Code required key.</td>
+</tr>
+</tbody>
+</table>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>physicsparam = [1.4, 0.72, 1000.0, 0.3];
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>physicsparamcases = [
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  [1.4, 0.72, 500.0, 0.3],
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>  [1.4, 0.72, 1000.0, 0.3],
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  [1.4, 0.72, 1500.0, 0.3]
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>];
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>physicsparamwarmstart = 1;
+</code></pre></div>
+<p>See <a href="../parameter-sweeps/">Parameter sweeps</a> for output layout and frontend
+syntax.</p>
+<h2 id="boundary-and-interface-configuration">Boundary and Interface Configuration<a class="headerlink" href="#boundary-and-interface-configuration" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>boundaryconditions</code></td>
+<td>list(int)</td>
+<td>empty</td>
+<td>Yes</td>
+<td>Boundary condition code for each boundary expression.</td>
+</tr>
+<tr>
+<td><code>boundaryexpressions</code></td>
+<td>list(string)</td>
+<td>empty</td>
+<td>Yes</td>
+<td>Geometry predicates evaluated on mesh faces.</td>
+</tr>
+<tr>
+<td><code>curvedboundaries</code></td>
+<td>list(int)</td>
+<td>empty</td>
+<td>No</td>
+<td>Curved-boundary flags.</td>
+</tr>
+<tr>
+<td><code>curvedboundaryexprs</code></td>
+<td>list(string)</td>
+<td>empty</td>
+<td>No</td>
+<td>Expressions for curved-boundary projection.</td>
+</tr>
+<tr>
+<td><code>periodicboundaries1</code></td>
+<td>list(int)</td>
+<td>empty</td>
+<td>No</td>
+<td>First periodic boundary ID set.</td>
+</tr>
+<tr>
+<td><code>periodicexprs1</code></td>
+<td>list(string)</td>
+<td>empty</td>
+<td>No</td>
+<td>Matching coordinate expressions for first periodic set.</td>
+</tr>
+<tr>
+<td><code>periodicboundaries2</code></td>
+<td>list(int)</td>
+<td>empty</td>
+<td>No</td>
+<td>Second periodic boundary ID set.</td>
+</tr>
+<tr>
+<td><code>periodicexprs2</code></td>
+<td>list(string)</td>
+<td>empty</td>
+<td>No</td>
+<td>Matching coordinate expressions for second periodic set.</td>
+</tr>
+<tr>
+<td><code>interfaceconditions</code></td>
+<td>list(int)</td>
+<td>empty</td>
+<td>No</td>
+<td>Coupled-interface condition codes.</td>
+</tr>
+<tr>
+<td><code>interfacefluxmap</code></td>
+<td>list(int)</td>
+<td>empty</td>
+<td>No</td>
+<td>Interface flux component map.</td>
+</tr>
+<tr>
+<td><code>interfacetype</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Coupled interface discretization: <code>0</code> conformal (interfaces must match node for node), <code>1</code> non-matching (2D, CPU). Written to the fixed slot <code>app.problem[34]</code>; both models must agree. Any other value is rejected. See <a href="../../physics-models/multi-model/#non-matching-interfaces-interfacetype">Multi-model problems</a>.</td>
+</tr>
+<tr>
+<td><code>cartgridpart</code></td>
+<td>list(int)</td>
+<td>empty</td>
+<td>No</td>
+<td>Cartesian grid partition specification.</td>
+</tr>
+<tr>
+<td><code>extFhat</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Enable external interface flux hook.</td>
+</tr>
+<tr>
+<td><code>extUhat</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Enable external interface trace hook.</td>
+</tr>
+<tr>
+<td><code>extStab</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Enable external stabilization hook.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="../boundary-conditions/">Boundary conditions</a> for model-function
+interfaces.</p>
+<h2 id="stabilization-closure-and-av">Stabilization, Closure, and AV<a class="headerlink" href="#stabilization-closure-and-av" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>convStabMethod</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Convective stabilization selector.</td>
+</tr>
+<tr>
+<td><code>diffStabMethod</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Diffusive stabilization selector.</td>
+</tr>
+<tr>
+<td><code>viscosityModel</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Viscosity-model selector.</td>
+</tr>
+<tr>
+<td><code>SGSmodel</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Sub-grid-scale model selector.</td>
+</tr>
+<tr>
+<td><code>rotatingFrame</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Rotating-frame flag.</td>
+</tr>
+<tr>
+<td><code>ALE</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Arbitrary Lagrangian-Eulerian flag.</td>
+</tr>
+<tr>
+<td><code>AV</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Artificial-viscosity flag.</td>
+</tr>
+<tr>
+<td><code>AVdistfunction</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>AV distance-function flag.</td>
+</tr>
+<tr>
+<td><code>AVsmoothingIter</code></td>
+<td>int</td>
+<td><code>2</code></td>
+<td>No</td>
+<td>Number of repeated DG-to-CG smoothing passes when <code>AVsmoothingMethod = 0</code>.</td>
+</tr>
+<tr>
+<td><code>AVsmoothingMethod</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>AV smoothing selector: <code>0</code> uses repeated DG-to-CG averaging; <code>1</code> uses the internal HDG Helmholtz filter.</td>
+</tr>
+<tr>
+<td><code>AVHelmholtzCoeff</code></td>
+<td>float</td>
+<td><code>1.0</code></td>
+<td>No</td>
+<td>Positive multiplier for the local Helmholtz length scale when <code>AVsmoothingMethod = 1</code>.</td>
+</tr>
+<tr>
+<td><code>AVcontinuationIter</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Number of AV continuation solves. Values below <code>2</code> preserve the explicit <code>avparam1</code>/<code>avparam2</code> arrays.</td>
+</tr>
+<tr>
+<td><code>AVcontinuationLogScale</code></td>
+<td>float</td>
+<td><code>1.0</code></td>
+<td>No</td>
+<td>Exponential continuation-shape parameter; values near zero select linear interpolation.</td>
+</tr>
+<tr>
+<td><code>AVcoeffStart</code></td>
+<td>float</td>
+<td><code>0.0</code></td>
+<td>No</td>
+<td>First coefficient at the initial continuation solve.</td>
+</tr>
+<tr>
+<td><code>AVcoeffEnd</code></td>
+<td>float</td>
+<td><code>0.0</code></td>
+<td>No</td>
+<td>Second coefficient at the final continuation solve.</td>
+</tr>
+<tr>
+<td><code>frozenAVflag</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Freeze AV field where supported.</td>
+</tr>
+<tr>
+<td><code>avparam1</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>Artificial-viscosity parameter vector.</td>
+</tr>
+<tr>
+<td><code>avparam2</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>Additional artificial-viscosity parameter vector.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="synthetic-turbulence-and-dae">Synthetic Turbulence and DAE<a class="headerlink" href="#synthetic-turbulence-and-dae" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>stgNmode</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Synthetic turbulence mode count.</td>
+</tr>
+<tr>
+<td><code>stgchem</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>LDG STG state model: <code>0</code> for ideal gas, <code>1</code> for five-species air chemistry. Serialized as fixed <code>problem[32]</code>.</td>
+</tr>
+<tr>
+<td><code>stgib</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>Synthetic turbulence boundary data.</td>
+</tr>
+<tr>
+<td><code>stgdata</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>Synthetic turbulence mode data.</td>
+</tr>
+<tr>
+<td><code>stgparam</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>Synthetic turbulence parameters.</td>
+</tr>
+<tr>
+<td><code>dae_steps</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Number of DAE substeps.</td>
+</tr>
+<tr>
+<td><code>dae_dt</code></td>
+<td>list(float)</td>
+<td>empty</td>
+<td>No</td>
+<td>DAE pseudo-time steps.</td>
+</tr>
+<tr>
+<td><code>dae_alpha</code></td>
+<td>float</td>
+<td><code>1.0</code></td>
+<td>No</td>
+<td>DAE coefficient.</td>
+</tr>
+<tr>
+<td><code>dae_beta</code></td>
+<td>float</td>
+<td><code>0.0</code></td>
+<td>No</td>
+<td>DAE coefficient.</td>
+</tr>
+<tr>
+<td><code>dae_gamma</code></td>
+<td>float</td>
+<td><code>0.0</code></td>
+<td>No</td>
+<td>DAE coefficient.</td>
+</tr>
+<tr>
+<td><code>dae_epsilon</code></td>
+<td>float</td>
+<td><code>0.0</code></td>
+<td>No</td>
+<td>DAE coefficient.</td>
+</tr>
+</tbody>
+</table>
+<p>For a chemistry STG inlet in LDG, keep the model's ordinary inlet boundary ID, list that ID in
+<code>stgib</code>, and set <code>stgchem = 1</code>. HDG continues to select its chemistry STG path with boundary
+condition <code>1001</code>; <code>stgchem</code> only changes LDG STG state construction.</p>
+<h2 id="output-and-postprocessing">Output and Postprocessing<a class="headerlink" href="#output-and-postprocessing" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Default</th>
+<th>Required</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>saveParaview</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Enables VTK/ParaView output when visualization fields exist.</td>
+</tr>
+<tr>
+<td><code>saveSolFreq</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Saved solution frequency.</td>
+</tr>
+<tr>
+<td><code>saveSolOpt</code></td>
+<td>int</td>
+<td><code>1</code></td>
+<td>No</td>
+<td>Saved solution option; implementation distinguishes compact/full solution storage.</td>
+</tr>
+<tr>
+<td><code>timestepOffset</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Offset used in time-dependent/restart output naming.</td>
+</tr>
+<tr>
+<td><code>saveSolBouFreq</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Boundary solution save frequency.</td>
+</tr>
+<tr>
+<td><code>ibs</code></td>
+<td>int or list</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Boundary ID(s) for boundary-solution output and <code>Boundary_QoI</code>, e.g. <code>ibs = 3;</code> or <code>ibs = [1, 3];</code>.</td>
+</tr>
+<tr>
+<td><code>saveSolBouLoc</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Where <code>SurfaceQuantities</code> are evaluated: <code>0</code> face nodes, <code>1</code> face Gauss points.</td>
+</tr>
+<tr>
+<td><code>saveResNorm</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Save residual norm history.</td>
+</tr>
+<tr>
+<td><code>compudgavg</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>No</td>
+<td>Compute averaged solution field where supported.</td>
+</tr>
+</tbody>
+</table>
+<p>Frontend-only execution field:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Scope</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>executionmode</code></td>
+<td>int</td>
+<td><code>0</code></td>
+<td>Frontend-only</td>
+<td><code>0</code> runs solve mode; <code>1</code> launches standalone postprocess mode. Not parsed from <code>pdeapp.txt</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="../postprocessing/">Postprocessing</a>.</p>
+<h2 id="minimal-pdeapptxt">Minimal <code>pdeapp.txt</code><a class="headerlink" href="#minimal-pdeapptxt" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>model = "ModelD";
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>modelfile = "pdemodel.txt";
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>meshfile = "mesh.bin";
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>discretization = "hdg";
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>platform = "cpu";
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>mpiprocs = 1;
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>porder = 2;
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>pgauss = 4;
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>physicsparam = [1.0];
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>tau = [1.0];
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>boundaryconditions = [1, 2, 3, 4];
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>boundaryexpressions = ["x &lt; 1e-8", "x &gt; 1-1e-8", "y &lt; 1e-8", "y &gt; 1-1e-8"];
+</code></pre></div>
+<h2 id="complete-style-example-fragment">Complete-Style Example Fragment<a class="headerlink" href="#complete-style-example-fragment" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>model = "ModelD";
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>modelfile = "pdemodel.txt";
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>meshfile = "mesh.bin";
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>discretization = "hdg";
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>platform = "cpu";
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>mpiprocs = 4;
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>porder = 3;
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>pgauss = 6;
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>physicsparam = [1.4, 0.72, 5000.0, 0.3];
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>tau = [1.0];
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>dt = [repeat(0.001, 100)];
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>saveSolFreq = 10;
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>saveParaview = 1;
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>nsca = 2;
+<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a>nvec = 1;
+<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>boundaryconditions = [1, 2, 3, 4];
+<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>boundaryexpressions = ["x &lt; -10", "x &gt; 20", "wall_distance &lt; 1e-8", "farfield &gt; 0"];
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.top", "navigation.indexes", "navigation.tracking", "content.code.copy", "content.code.annotate", "content.tabs.link", "search.suggest", "search.highlight", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="../../assets/javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
