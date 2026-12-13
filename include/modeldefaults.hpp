@@ -7,11 +7,12 @@
 // kernels in <exasim/kernels/*.hpp> call inside `Kokkos::parallel_for`
 // to evaluate volume / surface integrals at quadrature points.
 //
-// There is no autodiff and no DSL. Users write `flux(f, x, uq, w, mu, t)`
-// in plain C++ and, where the discretization needs derivatives, write
-// `flux_jac_uq(f_uq, …)` themselves. exasim::ModelDefaults<Self> (CRTP
-// base) supplies zero-fill no-op implementations of every optional
-// method so users override only what their PDE actually has.
+// Write pointwise physics functions in C++.
+// Set EXASIM_ENZYME to ON to differentiate these functions in the matrix-free DG solver.
+// Enzyme computes the derivatives inside Kokkos kernels.
+// HDG flux and boundary assembly use explicit Jacobians, such as `flux_jac_uq`.
+// ModelDefaults<Self> supplies default methods for optional physics.
+// Override the methods that your PDE needs.
 //
 // Boundary identification is NOT part of the Model contract
 // ---------------------------------------------------------
@@ -74,6 +75,11 @@
 //   static constexpr int nco;      // # "other DG" auxiliary fields
 //                                  // (the `v` / `odg` arrays in
 //                                  // libpdemodel and text2code's DSL)
+//   static constexpr int nsca;     // # scalar vis fields (VisScalars)
+//   static constexpr int nvec;     // # vector vis fields (VisVectors)
+//   static constexpr int nten;     // # tensor vis fields (VisTensors)
+//   static constexpr int nsurf;    // # surface QoI fields (QoIboundary)
+//   static constexpr int nvqoi;    // # volume QoI fields (QoIvolume)
 //
 //   // Derived (provided by ModelDefaults<Self>; users may override):
 //   static constexpr int Nq = ncu * (1 + nd);
@@ -109,20 +115,20 @@
 //   void initu (dstype ui[/*ncu*/], const dstype x[/*nd*/],
 //               const dstype uinf[/*ncu*/], const dstype mu[/*nparam*/]);
 //
-// Volume pointwise methods (`flux`, `source`, `sourcew`, `tdfunc`,
-// `avfield`, `eos`, `eos_du`, `eos_dw`) all take args
-//   (out, x, uq, w, mu, uinf, t)
+// Volume pointwise methods (`flux`, `source`, `sourcew`, `materialstate`,
+// `tdfunc`, `avfield`, `eos`, `eos_du`, `eos_dw`) all take args
+//   (out, x, uq, v, w, mu, uinf, t)
 // after the output buffer. `uinf` is pointer-passed and may be
 // nullptr — methods that need free-stream values dereference at
 // their own risk.
 //
 // Optional pointwise functions (default = zero-fill, via ModelDefaults):
 //
-//   source, sourcew, fbou, ubou, fhat, uhat, stab,
+//   source, sourcew, materialstate, fbou, ubou, fhat, uhat, stab,
 //   tdfunc, eos, eos_du, eos_dw, avfield,
 //   init{q, udg, wdg, odg}, monitor, output,
 //   vis_scalars, vis_vectors, vis_tensors,
-//   qoi_volume, qoi_boundary
+//   qoi_volume, qoi_boundary, surface_quantities
 //
 // HDG Jacobians (required iff Discretization::HDG is selected; default
 // = zero-fill, so users get a compile error / zero-residual Jacobian
@@ -130,7 +136,9 @@
 //
 //   flux_jac_uq, flux_jac_w,
 //   source_jac_uq, source_jac_w,
+//   materialstate_jac_uq, materialstate_jac_w,
 //   fbou_jac_uq, fbou_jac_uh, fbou_jac_w,
+//   ubou_jac_uq, ubou_jac_uh, ubou_jac_w,
 //   fhat_jac_uq, fhat_jac_uh, fhat_jac_w,
 //   stab_jac_uq, stab_jac_uh,
 //   eos_jac_uq, eos_jac_w
@@ -150,6 +158,26 @@ struct ModelDefaults {
     // field (artificial viscosity, level-set, … plumbed through `odg`)
     // override.
     static constexpr int nco = 0;
+
+    // Default number of stabilization parameters in tau[]. Models with
+    // vector or matrix stabilization data should override this value.
+    static constexpr int ntau = 1;
+
+    // Visualization and QoI output sizes.  Models that define
+    // vis_scalars / vis_vectors / vis_tensors / qoi_volume /
+    // qoi_boundary should set these to the actual number of output
+    // fields so the preprocessing layer can size ParaView buffers
+    // without requiring the values in pdeapp.txt.  Default 0 = none.
+    static constexpr int nsca  = 0;
+    static constexpr int nvec  = 0;
+    static constexpr int nten  = 0;
+    static constexpr int nsurf = 0;
+    static constexpr int nvqoi = 0;
+    static constexpr int nsurfq = 0;  // surface_quantities outputs
+
+    // Optional material-state width for materialstate(). Models without
+    // materialstate leave this at zero.
+    static constexpr int nmaterialstate = 0;
 
     // Helper: zero-fill an output buffer of size N at compile time.
     template <int N>
@@ -182,6 +210,14 @@ struct ModelDefaults {
     }
 
     KOKKOS_INLINE_FUNCTION static
+    void materialstate(dstype state[],
+                       const dstype /*x*/[],  const dstype /*uq*/[],
+                       const dstype /*v*/[],  const dstype /*w*/[],  const dstype /*mu*/[],
+                       const dstype /*uinf*/[], dstype /*t*/) {
+        if constexpr (Self::nmaterialstate > 0) zero_fill_<Self::nmaterialstate>(state);
+    }
+
+    KOKKOS_INLINE_FUNCTION static
     void tdfunc(dstype m[],
                 const dstype /*x*/[],  const dstype /*uq*/[],
                 const dstype /*v*/[],  const dstype /*w*/[],  const dstype /*mu*/[],
@@ -202,7 +238,7 @@ struct ModelDefaults {
 
     // Boundary kernels: pointwise functions seen by every kernel call from
     // <exasim/kernels/boundary.hpp>. Args (after ub/fb output and `ib` tag):
-    //   x[nd], uq[Nq], v[nco], w[ncw], uh[ncu], n[nd], tau[ncu], mu[nparam], uinf, t
+    //   x[nd], uq[Nq], v[nco], w[ncw], uh[ncu], n[nd], tau[ntau], mu[nparam], uinf, t
     KOKKOS_INLINE_FUNCTION static
     void ubou(dstype ub[], int /*ib*/,
               const dstype /*x*/[],  const dstype /*uq*/[],
@@ -392,6 +428,15 @@ struct ModelDefaults {
                       const dstype /*n*/[],  const dstype /*tau*/[],
                       const dstype /*mu*/[], const dstype /*uinf*/[], dstype /*t*/) { }
 
+    // `surface_quantities` has the `qoi_boundary` signature but is evaluated pointwise
+    // (no integration) on the ibs boundaries and written to outbousurf_np*.bin.
+    KOKKOS_INLINE_FUNCTION static
+    void surface_quantities(dstype[], int /*ib*/,
+                            const dstype /*x*/[],  const dstype /*uq*/[],
+                            const dstype /*v*/[],  const dstype /*w*/[],  const dstype /*uh*/[],
+                            const dstype /*n*/[],  const dstype /*tau*/[],
+                            const dstype /*mu*/[], const dstype /*uinf*/[], dstype /*t*/) { }
+
     KOKKOS_INLINE_FUNCTION static
     void monitor(dstype[], const dstype /*x*/[], const dstype /*uq*/[],
                  const dstype /*v*/[], const dstype /*w*/[], const dstype /*mu*/[],
@@ -450,11 +495,31 @@ struct ModelDefaults {
         }
     }
 
-    // LDG-path boundary Jacobians. These are not currently consumed by
-    // any kernel — text2code's libpdemodel.hpp ABI has `KokkosFbou`
-    // (LDG, value-only) and `HdgFbou` (HDG, value + Jacobians) but no
-    // LDG-path Jacobians. Kept in the contract for completeness in
-    // case a future numerical scheme needs them.
+    KOKKOS_INLINE_FUNCTION static
+    void materialstate_jac_uq(dstype state_uq[],
+                              const dstype /*x*/[],  const dstype /*uq*/[],
+                              const dstype /*v*/[],  const dstype /*w*/[],
+                              const dstype /*mu*/[], const dstype /*uinf*/[],
+                              dstype /*t*/) {
+        constexpr int Nq = Self::ncu * (1 + Self::nd);
+        for (int k = 0; k < Self::nmaterialstate * Nq; ++k) state_uq[k] = 0.0;
+    }
+
+    KOKKOS_INLINE_FUNCTION static
+    void materialstate_jac_w(dstype state_w[],
+                             const dstype /*x*/[],  const dstype /*uq*/[],
+                             const dstype /*v*/[],  const dstype /*w*/[],
+                             const dstype /*mu*/[], const dstype /*uinf*/[],
+                             dstype /*t*/) {
+        if constexpr (Self::ncw > 0) {
+            for (int k = 0; k < Self::nmaterialstate * Self::ncw; ++k) state_w[k] = 0.0;
+        }
+    }
+
+    // LDG-path boundary Jacobians. These are companions to the Kokkos
+    // boundary derivative ABI entries `KokkosFbouJac` and `KokkosUbouJac`.
+    // The defaults zero-fill so LDG models can opt into only the boundary
+    // derivatives required by a given formulation.
     KOKKOS_INLINE_FUNCTION static
     void fbou_jac_uq(dstype fb_uq[], int /*ib*/,
                      const dstype /*x*/[],  const dstype /*uq*/[],
@@ -482,6 +547,36 @@ struct ModelDefaults {
                     const dstype /*mu*/[], const dstype /*uinf*/[], dstype /*t*/) {
         if constexpr (Self::ncw > 0) {
             for (int k = 0; k < Self::ncu * Self::ncw; ++k) fb_w[k] = 0.0;
+        }
+    }
+
+    KOKKOS_INLINE_FUNCTION static
+    void ubou_jac_uq(dstype ub_uq[], int /*ib*/,
+                     const dstype /*x*/[],  const dstype /*uq*/[],
+                     const dstype /*v*/[],  const dstype /*w*/[],  const dstype /*uh*/[],
+                     const dstype /*n*/[],  const dstype /*tau*/[],
+                     const dstype /*mu*/[], const dstype /*uinf*/[], dstype /*t*/) {
+        constexpr int Nq = Self::ncu * (1 + Self::nd);
+        for (int k = 0; k < Self::ncu * Nq; ++k) ub_uq[k] = 0.0;
+    }
+
+    KOKKOS_INLINE_FUNCTION static
+    void ubou_jac_uh(dstype ub_uh[], int /*ib*/,
+                     const dstype /*x*/[],  const dstype /*uq*/[],
+                     const dstype /*v*/[],  const dstype /*w*/[],  const dstype /*uh*/[],
+                     const dstype /*n*/[],  const dstype /*tau*/[],
+                     const dstype /*mu*/[], const dstype /*uinf*/[], dstype /*t*/) {
+        for (int k = 0; k < Self::ncu * Self::ncu; ++k) ub_uh[k] = 0.0;
+    }
+
+    KOKKOS_INLINE_FUNCTION static
+    void ubou_jac_w(dstype ub_w[], int /*ib*/,
+                    const dstype /*x*/[],  const dstype /*uq*/[],
+                    const dstype /*v*/[],  const dstype /*w*/[],  const dstype /*uh*/[],
+                    const dstype /*n*/[],  const dstype /*tau*/[],
+                    const dstype /*mu*/[], const dstype /*uinf*/[], dstype /*t*/) {
+        if constexpr (Self::ncw > 0) {
+            for (int k = 0; k < Self::ncu * Self::ncw; ++k) ub_w[k] = 0.0;
         }
     }
 

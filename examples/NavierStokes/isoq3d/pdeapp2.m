@@ -1,6 +1,6 @@
-% Add Exasim to Matlab search path
-cdir = pwd(); ii = strfind(cdir, "Exasim");
-run(cdir(1:(ii+5)) + "/install/setpath.m");
+% Put the Exasim MATLAB frontend on the path. For an installed Exasim use
+% run('<prefix>/share/exasim/matlab/exasim_setup.m') instead.
+run(fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', 'frontends', 'Matlab', 'exasim_setup.m'));
 
 % initialize pde structure and mesh structure
 [pde,~] = initializeexasim();
@@ -45,7 +45,7 @@ pde.NLtol = 1e-6;              % Newton tolerance
 pde.NLiter = 10;                % Newton iterations
 pde.matvectol=1e-6;             % tolerance for matrix-vector multiplication
 
-pde.dt = 1e-4*(1.2.^(0:39));
+pde.dt = 1e-4*(1.2.^(0:50));
 pde.nstage = 1;
 pde.torder = 1;
 pde.saveSolFreq = 4;

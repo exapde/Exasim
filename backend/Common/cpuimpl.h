@@ -40,15 +40,21 @@
 #ifndef __CPUIMPL_H__
 #define __CPUIMPL_H__
 
-void cpuArraySetValue(dstype *udg, dstype a, int N)
+#include <numeric>
+
+template <class T = dstype>
+void cpuArraySetValue(T *udg, T a, int N)
 {
+    using dstype = T;
   for (int i=0; i<N; i++)
     udg[i] = a;
 }
 
-void cpuArrayInsert(dstype* u, const dstype* un, const int I, const int J, const int K, 
+template <class T = dstype>
+void cpuArrayInsert(T* u, const T* un, const int I, const int J, const int K, 
         const int i1, const int i2, const int j1, const int j2, const int k1, const int k2)
-{        
+{
+    using dstype = T;        
     int ni = i2-i1;
     int nj = j2-j1;
     int nk = k2-k1;    
@@ -65,8 +71,10 @@ void cpuArrayInsert(dstype* u, const dstype* un, const int I, const int J, const
 }
 
 
-dstype cpuArrayMin(dstype *a, int n)
+template <class T = dstype>
+T cpuArrayMin(T *a, int n)
 {
+    using dstype = T;
     dstype b = a[0];
     for (int i=1; i<n; i++)
         if (a[i]<b)
@@ -74,8 +82,10 @@ dstype cpuArrayMin(dstype *a, int n)
     return b;
 }
 
-dstype cpuArrayMax(dstype *a, int n)
+template <class T = dstype>
+T cpuArrayMax(T *a, int n)
 {
+    using dstype = T;
     dstype b = a[0];
     for (int i=1; i<n; i++)
         if (a[i]>b)
@@ -83,8 +93,10 @@ dstype cpuArrayMax(dstype *a, int n)
     return b;
 }
 
-void cpuElemGeom(dstype *Xx, dstype *jac, dstype *Jg, int ne, int ng, int nd)
-{        
+template <class T = dstype>
+void cpuElemGeom(T *Xx, T *jac, T *Jg, int ne, int ng, int nd)
+{
+    using dstype = T;        
     dstype *Jg11, *Jg12, *Jg13, *Jg21, *Jg22, *Jg23, *Jg31, *Jg32, *Jg33;
     dstype *Xx11, *Xx12, *Xx13, *Xx21, *Xx22, *Xx23, *Xx31, *Xx32, *Xx33;
     int ngv = ng*ne;
@@ -148,8 +160,10 @@ void cpuElemGeom(dstype *Xx, dstype *jac, dstype *Jg, int ne, int ng, int nd)
     }
 }
 
-void cpuGetElemNodes(dstype* unView, const dstype* uView, const int np, const int nc, const int nc1, const int nc2, const int e1, const int e2) 
+template <class T = dstype>
+void cpuGetElemNodes(T* unView, const T* uView, const int np, const int nc, const int nc1, const int nc2, const int e1, const int e2)
 {
+    using dstype = T;
     int nn = np * (e2 - e1);
     int ncu = nc2 - nc1;
     int N = nn * ncu;
@@ -164,8 +178,10 @@ void cpuGetElemNodes(dstype* unView, const dstype* uView, const int np, const in
     }
 }
 
-void cpuApplyGivensRotation(dstype *H, dstype *s, dstype *cs, dstype *sn,  int i)
-{        
+template <class T = dstype>
+void cpuApplyGivensRotation(T *H, T *s, T *cs, T *sn,  int i)
+{
+    using dstype = T;        
     dstype temp;    
     for (int k=0; k<i; k++) {
         temp       =  cs[k]*H[k] + sn[k]*H[k+1];
@@ -195,8 +211,10 @@ void cpuApplyGivensRotation(dstype *H, dstype *s, dstype *cs, dstype *sn,  int i
     H[i+1] = 0.0;
 }
 
-void cpuBackSolve(dstype *y, dstype *H, dstype *s, int i, int n)
+template <class T = dstype>
+void cpuBackSolve(T *y, T *H, T *s, int i, int n)
 {
+    using dstype = T;
     for (int j=i; j>=0; j--)
         y[j] = s[j];    
     
@@ -959,10 +977,10 @@ void printintarray(Int* a, Int m, Int n)
 {
     for (Int i=0; i<m; i++) {
         for (Int j=0; j<n; j++)
-            cout << a[j*m+i] << "   ";
-        cout << endl;
+            std::cout << a[j*m+i] << "   ";
+        std::cout << std::endl;
     }
-    cout << endl;
+    std::cout << std::endl;
 }
 
 void sortinteriorfaces(int* f2e, int nfe, int ne, int nf, int nf0) 
@@ -1646,34 +1664,34 @@ void crs_indexingilu0(
     }
 }
 
-int index4D(int i, int j, int k, int l, const vector<int>& shape) {
+int index4D(int i, int j, int k, int l, const std::vector<int>& shape) {
     // Column-major indexing: idx = i + j*n1 + k*n1*n2 + l*n1*n2*n3
     return i + shape[0] * (j + shape[1] * (k + shape[2] * l));
 }
 
-void masternodes(vector<dstype>& pelem, vector<int>& telem,
-                 vector<dstype>& pface, vector<int>& tface,
-                 vector<int>& perm, int porder, int dim, int elemtype, const std::string filename) 
+void masternodes(std::vector<dstype>& pelem, std::vector<int>& telem,
+                 std::vector<dstype>& pface, std::vector<int>& tface,
+                 std::vector<int>& perm, int porder, int dim, int elemtype, const std::string filename) 
 {
     
-    ifstream file(filename, ios::binary);
+    std::ifstream file(filename, std::ios::binary);
     
     if (!file) error("Error opening file: " + filename);
 
     // Read the full file into a vector
-    file.seekg(0, ios::end);
+    file.seekg(0, std::ios::end);
     size_t num_bytes = file.tellg();
-    file.seekg(0, ios::beg);
+    file.seekg(0, std::ios::beg);
     size_t num_doubles = num_bytes / sizeof(dstype);
 
-    vector<dstype> tmp(num_doubles);
+    std::vector<dstype> tmp(num_doubles);
     file.read(reinterpret_cast<char*>(tmp.data()), num_bytes);
     file.close();
 
     // Parse header
     int ndims = static_cast<int>(tmp[0]);  
     
-    vector<int> narrays(ndims);
+    std::vector<int> narrays(ndims);
     for (int i = 0; i < ndims; ++i)
         narrays[i] = static_cast<int>(tmp[1 + i]);
     
@@ -1682,24 +1700,24 @@ void masternodes(vector<dstype>& pelem, vector<int>& telem,
     for (int d : narrays)
         total_blocks *= d;
 
-    vector<int> sz1(total_blocks), sz2(total_blocks);
+    std::vector<int> sz1(total_blocks), sz2(total_blocks);
     for (int i = 0; i < total_blocks; ++i)
         sz1[i] = static_cast<int>(tmp[offset + i]);
     for (int i = 0; i < total_blocks; ++i)
         sz2[i] = static_cast<int>(tmp[offset + total_blocks + i]);
 
-    vector<int> sz(total_blocks);
+    std::vector<int> sz(total_blocks);
     for (int i = 0; i < total_blocks; ++i)
         sz[i] = sz1[i] * sz2[i];
     
     // cumulative offsets
-    vector<int> lz(total_blocks + 1, 0);
+    std::vector<int> lz(total_blocks + 1, 0);
     partial_sum(sz.begin(), sz.end(), lz.begin() + 1);
     
     // Starting point of real data
     int data_start = offset + 2 * total_blocks;
     
-    auto extract_block = [&](int i, vector<dstype>& out) {
+    auto extract_block = [&](int i, std::vector<dstype>& out) {
         int e = elemtype + 1;        
         int idx = index4D(i, e - 1, porder - 1, dim - 1, narrays);
         int start = lz[idx];
@@ -1711,7 +1729,7 @@ void masternodes(vector<dstype>& pelem, vector<int>& telem,
              out.begin());
     };
 
-    vector<dstype>  telemd, tfaced, permd;
+    std::vector<dstype>  telemd, tfaced, permd;
     
     extract_block(0, pelem);
     extract_block(1, telemd);
@@ -1733,24 +1751,24 @@ void masternodes(vector<dstype>& pelem, vector<int>& telem,
     for (int i=0; i<tfaced.size(); i++) tface[i] = (int) tfaced[i]-1;                
 }
 
-void gaussnodes(vector<dstype>& xgauss, vector<dstype>& wgauss,
+void gaussnodes(std::vector<dstype>& xgauss, std::vector<dstype>& wgauss,
                 int pgauss, int dim, int elemtype, const std::string filename) 
 {
-    ifstream file(filename, ios::binary);
+    std::ifstream file(filename, std::ios::binary);
     if (!file) error("Error opening file: " + filename);
 
     // Read the file into a buffer
-    file.seekg(0, ios::end);
+    file.seekg(0, std::ios::end);
     size_t num_bytes = file.tellg();
-    file.seekg(0, ios::beg);
+    file.seekg(0, std::ios::beg);
     size_t num_doubles = num_bytes / sizeof(dstype);
-    vector<dstype> tmp(num_doubles);
+    std::vector<dstype> tmp(num_doubles);
     file.read(reinterpret_cast<char*>(tmp.data()), num_bytes);
     file.close();
 
     // Read header
     int ndims = static_cast<int>(tmp[0]);
-    vector<int> narrays(ndims);
+    std::vector<int> narrays(ndims);
     for (int i = 0; i < ndims; ++i)
         narrays[i] = static_cast<int>(tmp[1 + i]);
 
@@ -1759,23 +1777,23 @@ void gaussnodes(vector<dstype>& xgauss, vector<dstype>& wgauss,
     for (int d : narrays)
         total_blocks *= d;
 
-    vector<int> sz1(total_blocks), sz2(total_blocks);
+    std::vector<int> sz1(total_blocks), sz2(total_blocks);
     for (int i = 0; i < total_blocks; ++i)
         sz1[i] = static_cast<int>(tmp[offset + i]);
     for (int i = 0; i < total_blocks; ++i)
         sz2[i] = static_cast<int>(tmp[offset + total_blocks + i]);
 
-    vector<int> sz(total_blocks);
+    std::vector<int> sz(total_blocks);
     for (int i = 0; i < total_blocks; ++i)
         sz[i] = sz1[i] * sz2[i];
 
     // Compute cumulative lengths
-    vector<int> lz(total_blocks + 1, 0);
+    std::vector<int> lz(total_blocks + 1, 0);
     partial_sum(sz.begin(), sz.end(), lz.begin() + 1);
 
     int data_start = offset + 2 * total_blocks;
 
-    auto extract_block = [&](int i, vector<dstype>& out) {
+    auto extract_block = [&](int i, std::vector<dstype>& out) {
         // Corrected zero-based indexing
         int e = elemtype + 1;
         int idx = index4D(i, e - 1, pgauss - 1, dim - 1, narrays);
@@ -1792,4 +1810,3 @@ void gaussnodes(vector<dstype>& xgauss, vector<dstype>& wgauss,
 }
 
 #endif  
-

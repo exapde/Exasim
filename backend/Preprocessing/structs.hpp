@@ -47,7 +47,8 @@ struct ParsedSpec {
         "Flux", "Source", "Tdfunc", "Ubou", "Fbou", "FbouHdg",
         "Sourcew", "Output", "Monitor", "Initu", "Initq", "Inituq",
         "Initw", "Initv", "Avfield", "Fint", "EoS", "VisScalars", 
-        "VisVectors", "VisTensors", "QoIvolume", "QoIboundary"};
+        "VisVectors", "VisTensors", "QoIvolume", "QoIboundary",
+        "Materialstate", "SurfaceQuantities"};
     std::vector<bool> isoutput;     
     std::string datatype = "dstype";
     std::string framework = "kokkos";
@@ -70,15 +71,20 @@ struct InputParams {
     std::vector<int> interfaceConditions;
     std::vector<int> interfaceFluxmap;
     std::vector<int> boundaryConditions;
+    std::vector<int> compositebc;
     std::vector<int> curvedBoundaries;
     std::vector<int> periodicBoundaries1;
     std::vector<int> periodicBoundaries2;
     std::vector<int> cartGridPart;
+    std::vector<int> meshAdaptBoundaryConditions;
+    std::vector<int> ibsList;  // ibs = [b1, b2, ...] in pdeapp.txt
+    std::vector<int> distanceBoundaryConditions;
     
     std::vector<double> dae_dt;
     std::vector<double> dt;
     std::vector<double> tau;
     std::vector<double> physicsParam;
+    std::vector<double> physicsParamCases;
     std::vector<double> externalParam;
     std::vector<double> vindx;
     std::vector<double> avparam1, avparam2;       
@@ -124,27 +130,34 @@ struct PDE {
     std::string wdgfile = "";
     std::string uhatfile = "";
     std::string partitionfile = "";
+    std::string materialdatabase = "";
 
     int builtinmodelID = 0;
+    int frontendgenerated = 0;
     int gendatain = 1;
     int gencode = 1; // 1 for code generation, 0 for no code generation
     int writemeshsol = 1; // 1 for writing mesh solution, 0 for no writing
+    int uniformrefinementlevel = 0; // refine the input mesh uniformly this many times
     int modelnumber = 0;
     int mpiprocs = 1;
     int nd = 1, nc = 1, ncu = 1, ncq = 0, ncp = 0, ncv = 0;
     int nch = 1, ncx = 1, ncw = 0, nce = 0, np=0, nve=0, ne=0;
-    int nsca=0, nvec=0, nten=0, nsurf=0, nvqoi=0;
+    int nsca=0, nvec=0, nten=0, nsurf=0, nvqoi=0, ncm=0, nmaterialstate=0, nsurfq=0;
     int neb = 512 * 8;
     int nfb = 512 * 16;
     int elemtype = 1;
     int nodetype = 1;
     int hybrid = 0;
+    int compositehdg = 0;
+    int compositebatchsize = 1024;
+    std::vector<int> compositebc;
     int tdep = 0;
     int wave = 0;
     int linearproblem = 0;
     int subproblem = 0;
     int debugmode = 0;
     int stgNmode = 0;
+    int stgchem = 0;
     int porder = 1;
     int pgauss = 2;
     int temporalscheme = 0;
@@ -159,11 +172,15 @@ struct PDE {
     int AV = 0;
     int AVdistfunction = 0;
     int AVsmoothingIter = 2;
+    int AVsmoothingMethod = 0;
+    int AVcontinuationIter = 0; // >= 2 regenerates and overrides avparam1/avparam2
     int frozenAVflag = 1;
     int nonlinearsolver = 0;
     int linearsolver = 0;
     int NewtonIter = 20;
     int GMRESiter = 200;
+    int NewtonGMRESfirst = 0;       // GMRES cap for Newton iteration 0 (0: off)
+    double NewtonGMRESgrowth = 0.0; // growth of that cap per Newton iteration (0: off)
     int GMRESrestart = 25;
     int GMRESortho = 0;
     int preconditioner = 0;
@@ -179,13 +196,22 @@ struct PDE {
     int saveSolOpt = 1;
     int timestepOffset = 0;
     int saveSolBouFreq = 0;
-    int ibs = 0;
+    int ibs = 0;               // first boundary of ibsList (kept for app.bin problem[22])
+    std::vector<int> ibsList;  // all boundaries to save / integrate Boundary_QoI over
+    int saveSolBouLoc = 0;     // SurfaceQuantities at 0 = face nodes, 1 = face Gauss points
     int compudgavg = 0;
     int extFhat = 0;
     int extUhat = 0;
     int extStab = 0;
+    int saveParaview = 0;
+    int physicsparamwarmstart = 0;
     int saveResNorm = 0;
     int dae_steps = 0;
+    int meshAdapt = 0;
+    int meshAdaptField = 1;
+    int meshAdaptAVComponent = 1;
+    int meshAdaptSmoothingPasses = 30;
+    int meshAdaptIterations = 1;
 
     // HOT.7.4 — when 0, CSolution skips opening output bin files.
     // The data still lives in `disc.sol` after the solve and can be
@@ -203,12 +229,35 @@ struct PDE {
     double NewtonTol = 1e-6;
     double GMREStol = 1e-3;
     double matvectol = 1e-3;
-    double dae_alpha = 1.0;
+    double AVHelmholtzCoeff = 1.0;
+    double AVcontinuationLogScale = 1.0; // loginc spacing parameter
+    double AVcoeffStart = 0.0;
+    double AVcoeffEnd = 0.0;
+    double dae_alpha = 0.0;
     double dae_beta = 0.0;
     double dae_gamma = 0.0;
     double dae_epsilon = 0.0;    
+    double meshAdaptAlpha = 0.25;
+    double meshAdaptQmin = 0.2;
+    double meshAdaptQmax = 0.8;
+    double meshAdaptHelmholtzCoeff = 0.02;
+    double meshAdaptTargetExponent = 2.0;
+    double meshAdaptPoissonRatio = 0.2;
+    double meshAdaptYoungModulus = 1.0;
+    double meshAdaptMinimumYoungModulus = 1.0e-3;
+    double meshAdaptShearScale = 1.0;
+    double meshAdaptVolumetricScale = 1.0;
+    double meshAdaptForceScale = 1.0;
+    double meshAdaptDamping = 1.0;
+    double meshAdaptMinimumJacobianRatio = 1.0e-8;
+    double meshAdaptHelmholtzTau = 2.0;
+    double meshAdaptElasticityTau = 1.0e3;
             
-    std::vector<int> interfaceFluxmap;    
+    std::vector<int> interfaceFluxmap;
+    std::vector<double> interactions;
+    std::vector<int> interactionSelectors;
+    int nfint = 1;
+    int maxinteractioncondition = 0;
     std::vector<double> dae_dt;
     std::vector<double> dt;
     std::vector<double> tau;
@@ -217,12 +266,15 @@ struct PDE {
     std::vector<double> solversparam;
     std::vector<double> factor;
     std::vector<double> physicsparam;    
+    std::vector<double> physicsparamcases;
     std::vector<double> externalparam;            
     std::vector<double> vindx;
     std::vector<double> avparam1, avparam2;       
     std::vector<double> stgib;
     std::vector<double> stgdata;
     std::vector<double> stgparam;    
+    std::vector<int> meshAdaptBoundaryConditions;
+    std::vector<int> distanceBoundaryConditions;
 };
 
 struct Mesh {

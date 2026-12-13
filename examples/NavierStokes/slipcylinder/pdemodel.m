@@ -22,14 +22,18 @@ Re = mu(2);
 Pr = mu(3);
 Minf = mu(4);
 Tref = mu(10);
-muRef = 1/Re;
+mu_inf = mu(12);
+mu_ref = mu(13);
+Tmu_ref = mu(14);
+omega = mu(15); 
+%muRef = 1/Re;
 Tinf = 1/(gam*gam1*Minf^2);
 c23 = 2.0/3.0;
 
 % regularization mueters
-alpha = 1.0e2;
-rmin = 1.0e-1;
-pmin = 1.0e-2;
+alpha = 1.0e3;
+rmin = 1.0e-2;
+pmin = 1.0e-4;
 
 av = v(1);
 
@@ -84,8 +88,10 @@ Ty = 1/gam1*(py*r - p*ry)*r1^2;
 % Adding Artificial viscosities
 T = p/(gam1*r);
 Tphys = Tref/Tinf * T;
-mu = getViscosity(muRef,Tref,Tphys,1);
-mu = mu;
+% Ts = 114;
+% mu = muRef*(Tphys./Tref).^(3/2) .* (Tref + Ts)./(Tphys + Ts);
+mu_phys = mu_ref * (Tphys  / Tmu_ref)^omega;
+mu  = mu_phys/(mu_inf * Re);   
 fc = mu*gam/(Pr);
 % Viscous fluxes with artificial viscosities
 txx = (mu)*c23*(2*ux - vy);
@@ -96,7 +102,7 @@ fv = [0, txx, txy, uv*txx + vv*txy + (fc)*Tx, ...
 fl = [av.*rx, av.*rux, av.*rvx, av.*rEx, av.*ry, av.*ruy, av.*rvy, av.*rEy];
 f = fi+fv +fl;
 
-    f = reshape(f,[4,2]);        
+f = reshape(f,[4,2]);        
 end
 
 % function f = avfield(u, q, w, v, x, t, mu, eta)
@@ -108,20 +114,68 @@ function s = source(u, q, w, v, x, t, mu, eta)
 end
 
 function fb = fbou(u, q, w, v, x, t, mu, eta, uhat, n, tau)
-   
-    fb = [sym(0.0); sym(0.0); sym(0.0); sym(0.0)];
+
+    f = flux(uhat, q, w, v, x, t, mu, eta);
+    fi = f(:,1)*n(1) + f(:,2)*n(2) + tau*(u-uhat); % numerical flux at freestream boundary
+    
+    % adiabatic wall
+    faw = fi;
+    faw(1) = 0.0;   % zero velocity 
+    faw(end) = 0.0; % adiabatic wall -> zero heat flux
+    
+    % Flux Thermal Wall
+    ftw = fi;
+    ftw(1) = 0.0;
+    
+    % freestream, adiabatic wall, isothermal wall, adiabatic slip wall, supersonic inflow, supersonic outflow
+    fb = [fi faw ftw faw fi fi]; 
 end
 
 function ub = ubou(u, q, w, v, x, t, mu, eta, uhat, n, tau)
-    ub = [sym(0.0); sym(0.0); sym(0.0); sym(0.0)];
-end
 
-function fb = fbouhdg(u, q, w, v, x, t, mu, eta, uhat, n, tau)
+    gam = mu(1);
+    gam1 = gam - 1.0;
+    
+    % freestream boundary condition
+    uinf = sym(mu(5:8)); % freestream flow
+    uinf = uinf(:);
+    u = u(:);          % state variables 
+
+    nx = n(1); ny = n(2);
+
+    % Isothermal Wall
     Tinf = mu(9);
     Tref = mu(10);
     Twall = mu(11);
-    sigmaS = mu(12);
-    sigmaT = mu(13);
+    TisoW = Twall/Tref * Tinf;
+    utw = u(:);
+    utw(2:3) = 0;
+    utw(4) = u(1)*TisoW;
+    
+    % Slip wall
+    usw = u;
+    usw(2) = u(2) - nx * (u(2)*nx + u(3)*ny);
+    usw(3) = u(3) - ny * (u(2)*nx + u(3)*ny);
+    
+    % freestream, adiabatic wall, isothermal wall, adiabatic slip wall, supersonic inflow, supersonic outflow
+    ub = [uinf uinf utw usw uinf u]; 
+end
+
+function fb = fbouhdg(u, q, w, v, x, t, mu, eta, uhat, n, tau)
+
+    %gam = mu(1);
+    %gam1 = gam - 1.0;
+    Tinf = mu(9);
+    Tref = mu(10);
+    Twall = mu(11);
+    R = mu(16);
+    sigmaV = mu(17);    
+    sigmaT = mu(18);
+    U_ref = mu(20);
+    C1 = mu(21);
+    C2 = mu(22);
+    C3 = mu(23);
+    C4 = mu(24);
     TisoW = Twall/Tref * Tinf;    
     uinf = sym(mu(5:8)); % freestream flow
     uinf = uinf(:);
@@ -129,97 +183,115 @@ function fb = fbouhdg(u, q, w, v, x, t, mu, eta, uhat, n, tau)
     f_out = u - uhat;
     f_in = uinf - uhat;
 
-    % first-order Maxwell slip and von Smoluchowski temperature jump
-    [utSlip, Tjump] = wallstate(u, q, mu, n, TisoW, sigmaS, sigmaT);
-    tx = -n(2);
-    ty = n(1);
-    uWall = utSlip*tx;
-    vWall = utSlip*ty;
-    kineticWall = 0.5*(uWall*uWall + vWall*vWall);
-
+    % non-slip iso-thermal wall boundary conditions    
     f1 = 0*u;
     f1(1) = u(1) - uhat(1); % extrapolate density
-    f1(2) = uhat(1)*uWall - uhat(2);
-    f1(3) = uhat(1)*vWall - uhat(3);
-    f1(4) = -uhat(4) + uhat(1)*(Tjump + kineticWall);
-    
-    % adiabatic wall boundary condition    
-    f = flux(uhat, q, w, v, x, t, mu, eta);
-    f2 = 0*u;
-    f2(1) = u(1) - uhat(1); % extrapolate density
-    f2(2) = 0.0  - uhat(2); % zero velocity
-    f2(3) = 0.0  - uhat(3); % zero velocity               
-    f2(4) = f(4,1)*n(1) + f(4,2)*n(2) + tau*(u(4)-uhat(4)); % zero heat flux
-    
-    % diagnostic wall state    
-    f3 = 0*u;
-    f3(1) = u(1) - uhat(1); % extrapolate density
-    f3(2) = uhat(1)*uWall - uhat(2);
-    f3(3) = uhat(1)*vWall - uhat(3);
-    f3(4) = uhat(4) - uhat(1)*(Tjump + kineticWall);
-    
-    % supersonic inflow, supersonic outflow, slip/jump wall, adiabatic, diagnostic
-    fb = [f_in f_out f1 f2 f3];
+    f1(2) = 0.0  - uhat(2); % zero velocity
+    f1(3) = 0.0  - uhat(3); % zero velocity           
+    f1(4) = -uhat(4) + uhat(1)*TisoW;
+    % p = (gamma-1)*rho (E - 0.5 v^2)
+    % T = p/((gamma-1)*rho) = E - 0.5*v^2
+    % rho T = rho * E - 0.5*rho*v^2
+
+    % slip wall boundary conditions   
+    [dutdn, dTdn, lambda] = wallstate(u, q, mu, n);
+    % uslip = sigmaV*lambda*dutdn;
+    % Tslip = sigmaT*lambda*dTdn;
+
+    % velocity slip: \Delta u_t = (C_1 \lambda (duphys_t/dn) +C_2 \lambda \sqrt{2 R/T_w} (dTphys/dt))/U_ref    
+    uslip = C1*lambda*dutdn + C2*lambda*sqrt(2*R/Twall)*dTdn*(Tref/Tinf)/U_ref;
+    % temperature jump: \Delta T = (C_3 \lambda \sqrt{T_w/2 R} (duphys_n/dn)+C_4 \lambda (dTphys/dn))/(Tref/Tinf)
+    Tslip = C3*lambda*sqrt(Twall/(2*R))*dutdn*U_ref*Tinf/Tref + C4*lambda*dTdn;
+
+    Tgaswall = TisoW + Tslip;      
+    nx = n(1);
+    ny = n(2);
+    tx = -ny;
+    ty = nx;    
+    f4 = 0*u;
+    f4(1) = u(1) - uhat(1); % extrapolate density
+    f4(2) = uhat(1)*uslip*tx  - uhat(2); 
+    f4(3) = uhat(1)*uslip*ty  - uhat(3); 
+    f4(4) = uhat(1)*(Tgaswall + 0.5*uslip*uslip) - uhat(4);        
+    % T = p/(gam1*r) = E - 0.5*v^2
+    % Tphys = Tref/Tinf * T = Tref/Tinf * (E - 0.5*v^2)
+    % Tphys = Twall + Tslip * Tref/Tinf
+    % Tref/Tinf * (E - 0.5*v^2) = Twall + Tslip * Tref/Tinf
+    % (E - 0.5*v^2) = Twall * Tinf/Tref + Tslip
+    % rhoE = rho * (Twall * Tinf/Tref + Tslip + 0.5*v^2) 
+
+    fb = [f1 f_in f_out f4];
 end
 
 function u0 = initu(x, mu, eta)
     u0 = sym(mu(5:8)); % freestream flow   
 end
 
-function [utSlip, Tjump] = wallstate(u, q, mu, n, TisoW, sigmaS, sigmaT)
+function [dutdn, dTdn, lambda] = wallstate(u, q, mu, n)
+
 gam = mu(1);
 gam1 = gam - 1.0;
-Re = mu(2);
-Pr = mu(3);
+% Re = mu(2);
+% Pr = mu(3);
+Minf = mu(4);
+rinf = mu(5);
 Tref = mu(10);
-Tinf = mu(9);
+%mu_inf = mu(12);
+mu_ref = mu(13);
+Tmu_ref = mu(14);
+omega = mu(15); 
+R = mu(16);
+rho_ref = mu(19);
+Tinf = 1/(gam*gam1*Minf^2);
 
-alpha = 1.0e2;
-rmin = 1.0e-1;
-pmin = 1.0e-2;
-Tmin = 1.0e-2;
+r = u(1);
+ru = u(2);
+rv = u(3);
+rE = u(4);
+rx = q(1);
+rux = q(2);
+rvx = q(3);
+rEx = q(4);
+ry = q(5);
+ruy = q(6);
+rvy = q(7);
+rEy = q(8);
 
-rho = u(1);
-rho = rmin + lmax(rho-rmin,alpha);
-dr = atan(alpha*(rho-rmin))/pi + (alpha*(rho-rmin))/(pi*(alpha^2*(rho-rmin)^2 + 1)) + 1/2;
+alpha = 1.0e3;
+rmin = 1.0e-2;
+pmin = 1.0e-4;
+r = rmin + lmax(r-rmin,alpha);
+dr = atan(alpha*(r - rmin))/pi + (alpha*(r - rmin))/(pi*(alpha^2*(r - rmin)^2 + 1)) + 1/2;
 
-mx = u(2);
-my = u(3);
-rhoE = u(4);
-rhox = q(1)*dr;
-mx_x = q(2);
-my_x = q(3);
-rhoE_x = q(4);
-rhoy = q(5)*dr;
-mx_y = q(6);
-my_y = q(7);
-rhoE_y = q(8);
-
-rhoinv = 1/rho;
-uvel = mx*rhoinv;
-vvel = my*rhoinv;
-kinetic = 0.5*(uvel*uvel + vvel*vvel);
-p = gam1*(rhoE-rho*kinetic);
+rx = rx*dr;
+ry = ry*dr;
+r1 = 1/r;
+uv = ru*r1;
+vv = rv*r1;
+q = 0.5*(uv*uv+vv*vv);
+p = gam1*(rE-r*q);
 p = pmin + lmax(p-pmin,alpha);
-dp = atan(alpha*(p-pmin))/pi + (alpha*(p-pmin))/(pi*(alpha^2*(p-pmin)^2 + 1)) + 1/2;
+dp = atan(alpha*(p - pmin))/pi + (alpha*(p - pmin))/(pi*(alpha^2*(p - pmin)^2 + 1)) + 1/2;
 
-ux = (mx_x - rhox*uvel)*rhoinv;
-vx = (my_x - rhox*vvel)*rhoinv;
-uy = (mx_y - rhoy*uvel)*rhoinv;
-vy = (my_y - rhoy*vvel)*rhoinv;
-kinetic_x = uvel*ux + vvel*vx;
-kinetic_y = uvel*uy + vvel*vy;
-px = gam1*(rhoE_x - rhox*kinetic - rho*kinetic_x);
-py = gam1*(rhoE_y - rhoy*kinetic - rho*kinetic_y);
+ux = (rux - rx*uv)*r1;
+vx = (rvx - rx*vv)*r1;
+qx = uv*ux + vv*vx;
+px = gam1*(rEx - rx*q - r*qx);
 px = px*dp;
+Tx = 1/gam1*(px*r - p*rx)*r1^2;
+uy = (ruy - ry*uv)*r1;
+vy = (rvy - ry*vv)*r1;
+qy = uv*uy + vv*vy;
+py = gam1*(rEy - ry*q - r*qy);
 py = py*dp;
+Ty = 1/gam1*(py*r - p*ry)*r1^2;
 
-T = p/(gam1*rho);
-Tx = (px*rho - p*rhox)/(gam1*rho*rho);
-Ty = (py*rho - p*rhoy)/(gam1*rho*rho);
+T = p/(gam1*r);
 Tphys = Tref/Tinf * T;
-muDyn = getViscosity(1/Re,Tref,Tphys,1);
-lambda = muDyn/p*sqrt(pi*gam1*T/2.0);
+rphys = r*rho_ref;
+
+mu_phys = mu_ref * (Tphys  / Tmu_ref)^omega;
+lambda = (mu_phys/rphys) * sqrt(pi/(2 * R * Tphys)); 
 
 nx = n(1);
 ny = n(2);
@@ -228,9 +300,6 @@ ty = nx;
 dutdn = tx*(ux*nx + uy*ny) + ty*(vx*nx + vy*ny);
 dTdn = Tx*nx + Ty*ny;
 
-slipCoeff = (2.0-sigmaS)/sigmaS;
-jumpCoeff = (2.0*gam/(gam+1.0))*((2.0-sigmaT)/sigmaT)/Pr;
-utSlip = -slipCoeff*lambda*dutdn;
-TjumpRaw = TisoW - jumpCoeff*lambda*dTdn;
-Tjump = Tmin + lmax(TjumpRaw-Tmin,alpha);
 end
+
+

@@ -7,7 +7,7 @@ load solmach12.mat
 
 % initialize pde structure and mesh structure
 [pde,~] = initializeexasim();
-% pde.buildpath=string(pwd()); 
+% pde.buildpath=string(pwd());
 % pde.exasimpath = string(pwd());
 addpath(char(srcdir + "/Modeling/CNS5air/"));
 
@@ -100,7 +100,7 @@ udg = soludg(:,:,:,32);
 wdg = solwdg(:,:,:,32);
 
 rho = sum(udg(:,1:5,:),2);
-for i = 1:5  
+for i = 1:5
   figure(i); clf; scaplot(mesh, udg(:,i,:)./rho(:,1,:), [], 1); colorbar; colormap('jet')
   hold on; plot(0.0287885, 0.0506758, 'o');
 end
@@ -118,9 +118,9 @@ rvy = udg(:,23,:);
 u = udg(:,6,:)./rho;
 v = udg(:,7,:)./rho;
 
-ux  = (rux - rx.*u).*r1;    
-vy  = (rvy - ry.*v).*r1;            
-div = ux + vy - v./mesh.dgnodes(:,2,:);    
+ux  = (rux - rx.*u).*r1;
+vy  = (rvy - ry.*v).*r1;
+div = ux + vy - v./mesh.dgnodes(:,2,:);
 figure(11); clf; scaplot(mesh, div, [-100 100], 1); colorbar; colormap('jet');
 
 [~,cgelcon,rowent2elem,colent2elem,~] = mkcgent2dgent(mesh.dgnodes,1e-8);
@@ -135,9 +135,7 @@ sigm = 100.0;
 comp = limiting(div,0,sigm,1e3,0);
 DucrosRatio = 1.0;
 c_star = 1.0;
-sb = (hm./porder).^0.25 .* (comp/c_star) * DucrosRatio;
+sb = (hm./pde.porder).^0.25 .* (comp/c_star) * DucrosRatio;
 avField = 6e-4*limiting(sb,0,4,1e3,0.1);
 
 figure(12); clf; scaplot(mesh, avField, [], 1); colorbar; colormap('jet');
-
-

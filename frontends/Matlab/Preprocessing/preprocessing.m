@@ -1,11 +1,21 @@
 function [app,mesh,master,dmd] = preprocessing(app,mesh)
 
+checkconformalinterface(app);
+
 %app.Cxxpreprocessing = 0;
 
 coupledinterface = 0;
 coupledcondition = 0;
 coupledboundarycondition = 0;
-if isfield(mesh, 'interfacecondition')
+interfaceSelectors = [];
+isGraphInput = isfield(app, 'interactiontable') && ~isempty(app.interactiontable);
+if isGraphInput
+  app.interfacefluxmap = [];
+  app.interfacetype = 0;
+  if isfield(app, 'interactionselectors')
+    interfaceSelectors = app.interactionselectors(:)';
+  end
+elseif isfield(mesh, 'interfacecondition')
   coupledinterface = find(mesh.interfacecondition > 0);
   coupledcondition = mesh.interfacecondition(coupledinterface);  
   coupledboundarycondition = mesh.boundarycondition(coupledinterface);  
@@ -21,6 +31,10 @@ if isfield(mesh, 'interfacecondition')
     coupledboundarycondition = 0;
   end
 end
+if isempty(interfaceSelectors) && coupledinterface>0
+  interfaceSelectors = coupledinterface;
+end
+hasInteractionSelectors = ~isempty(interfaceSelectors);
 app.coupledinterface = coupledinterface;
 app.coupledcondition = coupledcondition;
 app.coupledboundarycondition = coupledboundarycondition;
@@ -31,16 +45,15 @@ else
     strn = num2str(app.modelnumber);
 end
 
-if ~exist(char(app.exasimpath + "/build/model"), 'dir')
-    mkdir(char(app.exasimpath + "/build/model"));
+datain_dir = app.datapath + "/datain" + strn;
+if  ~exist(char(datain_dir), 'dir')
+    mkdir(char(datain_dir));
 end
-if  ~exist(char(app.buildpath + "/datain" + strn), 'dir')
-    mkdir(char(app.buildpath + "/datain" + strn));
+if  ~exist(char(app.datapath + "/dataout" + strn), 'dir')
+    mkdir(char(app.datapath + "/dataout" + strn));
 end
-if  ~exist(char(app.buildpath + "/dataout" + strn), 'dir')
-    mkdir(char(app.buildpath + "/dataout" + strn));
-end
-filename = app.buildpath + "/datain" + strn + "/";
+process_materialdatabase(app, datain_dir);
+filename = datain_dir + "/";
 fileapp = filename + "app.bin";
 filemaster = filename + "master.bin";
 endian = 'native';
@@ -65,6 +78,9 @@ end
 % master struct
 master = Master(app);
 writemaster(master,filemaster,'native');        
+if isfield(app, 'canonicalmaster') && strlength(string(app.canonicalmaster)) > 0
+    copyfile(char(app.canonicalmaster), char(filemaster));
+end
 
 mesh.coupledinterface = app.coupledinterface;
 mesh.porder = app.porder;
@@ -162,6 +178,12 @@ if isfield(pde, 'visscalars')
     sdgsym = pde.visscalars(udgsym, qdgsym, wdgsym, odgsym, xdgsym, time, paramsym, uinfsym);         
     app.nsca = length(sdgsym(:));
 end
+if isfield(pde, 'monitor')
+    mdgsym = pde.monitor(udgsym, qdgsym, wdgsym, odgsym, xdgsym, time, paramsym, uinfsym);
+    app.ncm = length(mdgsym(:));
+else
+    app.ncm = 0;
+end
 if isfield(pde, 'visvectors')        
     sdgsym = pde.visvectors(udgsym, qdgsym, wdgsym, odgsym, xdgsym, time, paramsym, uinfsym);         
     app.nvec = length(sdgsym(:))/app.nd;
@@ -180,6 +202,11 @@ if isfield(pde, 'qoiboundary')
     sdgsym = pde.qoiboundary(udgsym, qdgsym, wdgsym, odgsym, xdgsym, time, paramsym, uinfsym, uhatsym, nsym, tausym);         
     app.nbqoi = length(sdgsym(:));
 end
+app.nsurfq = 0;
+if isfield(pde, 'surfacequantities')
+    sdgsym = pde.surfacequantities(udgsym, qdgsym, wdgsym, odgsym, xdgsym, time, paramsym, uinfsym, uhatsym, nsym, tausym);
+    app.nsurfq = length(sdgsym(:));
+end
 
 if app.preprocessmode==0    
     % update app structure    
@@ -187,6 +214,29 @@ if app.preprocessmode==0
     master = [];
     dmd = [];
     return;
+end
+
+elem2cpu = [];
+if isfield(app, 'uniformrefinementlevel') && app.uniformrefinementlevel > 0
+    mpiprocs = app.mpiprocs;
+    if mpiprocs > 1
+        disp('run coarse facenumbering for uniform refinement partition...');
+        [meshf0, meshtprd0, mesht2t0] = facenumbering(mesh.p,mesh.t,app.elemtype,mesh.boundaryexpr,mesh.periodicexpr);
+        if (app.hybrid == 1)
+            coarseSelectors = [];
+            if isGraphInput, coarseSelectors = interfaceSelectors; end
+            dmd0 = elementpartitionhdg(meshtprd0,mesht2t0,meshf0,coarseSelectors,mpiprocs,app.metis);
+        else
+            dmd0 = elementpartition2(meshtprd0,mesht2t0,mpiprocs,app.metis);
+        end
+        elem2cpu = coarseelem2cpu(dmd0, size(mesh.t,2));
+    end
+    [mesh, elem2cpu] = uniformrefinemesh(mesh, app, master, elem2cpu);
+    app.nve = size(mesh.t,1);
+    app.ne = size(mesh.t,2);
+    if ~isempty(elem2cpu) && numel(elem2cpu) ~= app.ne
+        error('preprocessing: refined elem2cpu does not match the refined element count.');
+    end
 end
 
 disp('run facenumbering...');  
@@ -200,9 +250,9 @@ disp('run facenumbering...');
 mpiprocs = app.mpiprocs;
 %dmd = meshpartition(mesh.p,mesh.t,mesh.f,t2t,mesh.tprd,app.elemtype,app.boundaryconditions,mesh.boundaryexpr,mesh.periodicexpr,app.porder,mpiprocs,app.metis);
 if (app.hybrid ==1)
-  dmd = meshpartitionhdg(mesh.tprd,mesh.f,t2t,app.boundaryconditions,app.nd,app.elemtype,app.porder,coupledinterface,mpiprocs,app.metis,app.Cxxpreprocessing);  
+  dmd = meshpartitionhdg(mesh.tprd,mesh.f,t2t,app.boundaryconditions,app.nd,app.elemtype,app.porder,interfaceSelectors,mpiprocs,app.metis,app.Cxxpreprocessing,elem2cpu);
 else
-  dmd = meshpartition2(mesh.tprd,mesh.f,t2t,app.boundaryconditions,app.nd,app.elemtype,app.porder,mpiprocs,app.metis,app.Cxxpreprocessing);
+  dmd = meshpartition2(mesh.tprd,mesh.f,t2t,app.boundaryconditions,app.nd,app.elemtype,app.porder,mpiprocs,app.metis,app.Cxxpreprocessing,elem2cpu);
 end
 
 for i = 1:mpiprocs       
@@ -217,7 +267,7 @@ for i = 1:mpiprocs
     end    
             
     disp(['Writing initial solution into file ' num2str(i) '...']);
-    if (mpiprocs>1) || (coupledinterface>0)
+    if (mpiprocs>1) || hasInteractionSelectors || isGraphInput
         fileID1 = fopen(filename + "sol" + string(i) + ".bin",'w');
     else
         fileID1 = fopen(filename + "sol" + ".bin",'w');
@@ -259,9 +309,9 @@ for i = 1:mpiprocs
             % Just write that directly, no need for UH(i,j,k);
             if isfield(app, 'read_uh_steady')
                 disp("FORCE THE READ OF UH STEADY")
-                fileID = fopen(app.buildpath+"/dataout/out_uhat_np"+string(i-1)+".bin",'r');
+                fileID = fopen(app.datapath+"/dataout/out_uhat_np"+string(i-1)+".bin",'r');
             else
-            fileID = fopen(app.buildpath+"/dataout/out_uhat_t1500_np"+string(i-1)+".bin",'r');
+            fileID = fopen(app.datapath+"/dataout/out_uhat_t1500_np"+string(i-1)+".bin",'r');
             end
             UH_tmp = fread(fileID,'double');
             nsize(6) = length(UH_tmp); 
@@ -294,7 +344,7 @@ for i = 1:mpiprocs
     
         % divide elements and faces into blocks
         if mpiprocs==1
-            if coupledinterface>0
+            if hasInteractionSelectors
               me = cumsum([0 dmd{i}.intepartpts(1) dmd{i}.intepartpts(2)]);
               [eblks,nbe] = mkfaceblocks(me,[0 -1],app.neb);                
             else
@@ -307,7 +357,7 @@ for i = 1:mpiprocs
             neb = max(eblks(2,:)-eblks(1,:))+1;
             nfb = max(fblks(2,:)-fblks(1,:))+1;        
         else
-            if coupledinterface>0
+            if hasInteractionSelectors
               if dmd{i}.intepartpts(2)>0
                 me = cumsum([0 dmd{i}.intepartpts(1) dmd{i}.intepartpts(2) dmd{i}.intepartpts(3) dmd{i}.intepartpts(4)]);
                 [eblks,nbe] = mkfaceblocks(me,[0 -1 1 2],app.neb);          
@@ -345,7 +395,7 @@ for i = 1:mpiprocs
     end
 
     disp(['Writing mesh into file ' num2str(i) '...']); 
-    if (mpiprocs>1) || (coupledinterface>0)
+    if (mpiprocs>1) || hasInteractionSelectors || isGraphInput
         fileID2 = fopen(filename + "mesh" + string(i) + ".bin",'w');
     else
         fileID2 = fopen(filename + "mesh" + ".bin",'w');
@@ -403,7 +453,7 @@ for i = 1:mpiprocs
     ti = mesh.tprd(:,dmd{i}.elempart)-1;
     nsize(27) = length(ti(:));         
     nsize(28) = length(app.boundaryconditions(:));         
-    if coupledinterface>0 && isfield(dmd{i}, 'intepartpts')    
+    if hasInteractionSelectors && isfield(dmd{i}, 'intepartpts')
         nsize(29) = length(dmd{i}.intepartpts(:));    
     end
     
@@ -453,7 +503,7 @@ for i = 1:mpiprocs
     end                
     fwrite(fileID2,ti(:),'double',endian);         
     fwrite(fileID2,app.boundaryconditions(:),'double',endian);             
-    if coupledinterface>0 && isfield(dmd{i}, 'intepartpts')    
+    if hasInteractionSelectors && isfield(dmd{i}, 'intepartpts')
         fwrite(fileID2,dmd{i}.intepartpts(:),'double',endian);       
     end    
     fclose(fileID2);             

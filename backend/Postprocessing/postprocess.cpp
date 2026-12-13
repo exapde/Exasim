@@ -35,8 +35,8 @@ MPI_Comm EXASIM_COMM_LOCAL = MPI_COMM_NULL;
 // g++ -O2 -std=c++17 -I../../kokkos/buildserial/include postprocess.cpp ../../kokkos/buildserial/lib/libkokkoscore.a -o postprocess -lblas -llapack
 // mpicxx -O2 -std=c++17 -D _MPI -I../../kokkos/buildserial/include postprocess.cpp ../../kokkos/buildserial/lib/libkokkoscore.a -o postprocess -lblas -llapack
 
-// g++ -O2 -std=c++17 -I/Users/cuongnguyen/Documents/GitHub/Exasim/kokkos/buildserial/include postprocess.cpp /Users/cuongnguyen/Documents/GitHub/Exasim/kokkos/buildserial/lib/libkokkoscore.a -o postprocess -lblas -llapack
-// mpicxx -O2 -std=c++17 -D _MPI -I/Users/cuongnguyen/Documents/GitHub/Exasim/kokkos/buildserial/include postprocess.cpp /Users/cuongnguyen/Documents/GitHub/Exasim/kokkos/buildserial/lib/libkokkoscore.a -o postprocess -lblas -llapack
+// g++ -O2 -std=c++17 -I/path/to/Exasim/kokkos/buildserial/include postprocess.cpp /path/to/Exasim/kokkos/buildserial/lib/libkokkoscore.a -o postprocess -lblas -llapack
+// mpicxx -O2 -std=c++17 -D _MPI -I/path/to/Exasim/kokkos/buildserial/include postprocess.cpp /path/to/Exasim/kokkos/buildserial/lib/libkokkoscore.a -o postprocess -lblas -llapack
 
 using namespace std;
 
@@ -46,6 +46,8 @@ using namespace std;
 #include "../Common/pblas.h"         // wrappers for blas libaries and MPI     
 
 #include "../Discretization/postdiscretization.cpp" // discretization class
+#include "../Discretization/assembler.cpp"
+#include "../Discretization/residualeval.cpp"
 #include "../Preconditioning/postpreconditioner.cpp" // preconditioner class
 #include "../Solver/postsolver.cpp"                 // solver class
 #include "../Visualization/visualization.cpp"  //  visualization class
@@ -94,7 +96,7 @@ int main(int argc, char** argv)
     int builtinmodelID=0;
     
     if (argc < 3) {
-      printf("Usage: ./postprocess nummodels InputFile(s) OutputFile(s) [timestep] [postmode]\n");
+      printf("Usage: ./postprocess nummodels InputFile(s) OutputFile(s) [restart] [postmode]\n");
       return 1;
     }
     
@@ -126,7 +128,7 @@ int main(int argc, char** argv)
         mystr = string(argv[2*nummodels+2]);
         try { restart = stoi(mystr); }
         catch (...) {
-            if (mpirank==0) std::cerr << "Invalid timestep value: " << mystr << std::endl;
+            if (mpirank==0) std::cerr << "Invalid restart value: " << mystr << std::endl;
             return 1;
         }
     }
@@ -235,18 +237,18 @@ int main(int argc, char** argv)
         pdemodel[i]->disc.common.ncarray = new Int[nummodels]; 
         pdemodel[i]->disc.sol.udgarray = new dstype*[nummodels]; // array of pointers pointing to udg
         
-        if (pdemodel[i]->disc.common.timestepOffset>0)
-            restart = pdemodel[i]->disc.common.timestepOffset;    
+        if (pdemodel[i]->disc.common.outputparams.timestepOffset>0)
+            restart = pdemodel[i]->disc.common.outputparams.timestepOffset;    
         
         if (restart>0) {
-            pdemodel[i]->disc.common.timestepOffset = restart;
-            pdemodel[i]->disc.common.time = restart*pdemodel[i]->disc.common.dt[0];            
+            pdemodel[i]->disc.common.outputparams.timestepOffset = restart;
+            pdemodel[i]->disc.common.timestate.time = restart*pdemodel[i]->disc.common.dt[0];            
         }              
     }            
                
     for (int i=0; i<nummodels; i++) {                                
         if (postmode == 0) {
-            pdemodel[i]->disc.common.currentstep = -1;
+            pdemodel[i]->disc.common.timestate.currentstep = -1;
             pdemodel[i]->ReadSolutions(backend);   
             pdemodel[i]->SaveQoI(backend);
             if (mpirank==0) cout<<"save paraview = "<<pdemodel[i]->vis.savemode<<endl;

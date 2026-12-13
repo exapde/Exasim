@@ -36,6 +36,8 @@ public:
 //     void generateEmptyFbouCpp(std::string modelpath) const;
 //     void generateEmptyFbouHdgCpp(std::string modelpath) const;
     void generateEmptySourcewCpp(std::string modelpath) const;
+    void generateEmptyMaterialstateCpp(std::string modelpath) const;
+    void generateEmptyHdgMaterialstateCpp(std::string modelpath) const;
     void generateEmptyOutputCpp(std::string modelpath) const;
     void generateEmptyMonitorCpp(std::string modelpath) const;
     void generateEmptyInituCpp(std::string modelpath) const;
@@ -55,8 +57,10 @@ public:
     void generateEmptyVisTensorsCpp(std::string modelpath) const;
     void generateEmptyQoIvolumeCpp(std::string modelpath) const;
     void generateEmptyQoIboundaryCpp(std::string modelpath) const;
+    void generateEmptySurfaceQuantitiesCpp(std::string modelpath) const;
     void generateLibPDEModelHpp(std::string modelpath) const;
     void generateLibPDEModelCpp(std::string modelpath) const;
+    void generateModelSizesHpp(const std::string& modelpath) const;
     
 private:
     const ParsedSpec& spec;
@@ -64,7 +68,5 @@ private:
     void generateFunctionHeader(std::ostream& os, const FunctionDef& func) const;
     void generateFunctionSource(std::ostream& os, const FunctionDef& func) const;
 };
-
-
 
 

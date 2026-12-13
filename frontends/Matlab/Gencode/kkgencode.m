@@ -2,20 +2,48 @@ function kkgencode(app)
 
 disp("generate code...");
 
+if app.codegenerator == "prebuilt"
+  source = string(app.kernelsource);
+  kernelsdir = model_builddir(app) + "/kernels";
+  if exist(char(kernelsdir), 'dir')
+      rmdir(char(kernelsdir), 's');
+  end
+  mkdir(char(kernelsdir));
+  files = dir(char(source));
+  for i = 1:length(files)
+      if ~files(i).isdir
+          copyfile(fullfile(files(i).folder, files(i).name), char(kernelsdir));
+      end
+  end
+  return;
+end
+
 if app.codegenerator == "text2code"
-  runstr = "!" + app.exasimpath + "/text2code/text2code/text2code " + app.modelfile + ".txt";
+  runstr = "!" + exasim_install_prefix() + "/bin/text2code " + app.modelfile + ".txt";
   eval(char(runstr));
   return;
 end
 
-%kkdir = app.buildpath + "/model";
-%kkdir = app.exasimpath + "/build/model";
-
-kkdir = app.backendpath + "/Model/FrontendGenerated";
-text = fileread(char(app.backendpath + "/Discretization/KokkosDrivers.cpp"));
-fid = fopen(kkdir + "/" + "KokkosDrivers.cpp", 'w');
-fprintf(fid, text);
-fclose(fid);
+% Generated kernels go to the per-model build dir; cmakecompile points the
+% external-model provider's include path here (no source-tree writes).
+% Generate into a staging dir, then sync write-if-changed into kernels/ so
+% an unchanged model does not touch mtimes (and thus avoids recompiles).
+%
+% External-model path (single model + combined multi-PDE): unsuffixed kernels
+% in the per-model build dir (model 0 stays flat = builddir, byte-identical).
+% Legacy path (interfacecondition coupling via kkgencodeall): suffixed kernels
+% in the shared builddir, unchanged. The app.combinedmodel flag selects.
+combined = isfield(app, 'combinedmodel') && app.combinedmodel;
+if combined
+    mbdir = model_builddir(app);
+else
+    mbdir = string(app.builddir);
+end
+kkdir = mbdir + "/kernels.gen";
+if exist(char(kkdir), 'dir')
+    rmdir(char(kkdir), 's');
+end
+mkdir(char(kkdir));
 
 hdggencode(app);
 
@@ -23,10 +51,10 @@ hdggencode(app);
 pdemodel = str2func(app.modelfile);
 pde = pdemodel();
 
-if app.modelnumber==0
-    strn = "";
+if combined || app.modelnumber==0
+    strn = "";        % unsuffixed: isolation is by per-model directory
 else
-    strn = num2str(app.modelnumber);
+    strn = num2str(app.modelnumber);   % legacy suffix for kkgencodeall
 end
 
 ncu = app.ncu;
@@ -54,6 +82,23 @@ if isfield(pde, 'source')
     kkgencodeelem("Source" + strn, f, xdg, udg, odg, wdg, uinf, param, time, kkdir);    
 else    
     error("pde.source is not defined");
+end
+if isfield(pde, 'materialstate')
+    f = pde.materialstate(u, q, wdg, odg, xdg, time, param, uinf);
+    f = f(:);
+    app.nmaterialstate = length(f);
+    kkgencodematerialstate("Materialstate" + strn, f, xdg, udg, odg, wdg, uinf, param, time, kkdir);
+    if app.hybrid == 1
+        hdgkkgencodematerialstate("Materialstate" + strn, f, xdg, udg, odg, wdg, uinf, param, time, kkdir);
+    else
+        hdgkknocodematerialstate("Materialstate" + strn, kkdir);
+    end
+else
+    if ~isfield(app, 'nmaterialstate')
+        app.nmaterialstate = 0;
+    end
+    kknocodematerialstate("Materialstate" + strn, kkdir);
+    hdgkknocodematerialstate("Materialstate" + strn, kkdir);
 end
 if isfield(pde, 'visscalars')
     f = pde.visscalars(u, q, wdg, odg, xdg, time, param, uinf);
@@ -144,7 +189,7 @@ end
 if isfield(pde, 'fbou')    
     f = pde.fbou(u, q, wdg, odg, xdg, time, param, uinf, uhg, nlg, tau);
     f = reshape(f,ncu,[]);
-    kkgencodeface("Fbou" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir);
+    kkgencodeface("Fbou" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir, true);
 else
     % disp("WARNING: fbou is not defined in the PDE model")
     error("pde.fbou is not defined");
@@ -152,7 +197,7 @@ end
 if isfield(pde, 'ubou')
     f = pde.ubou(u, q, wdg, odg, xdg, time, param, uinf, uhg, nlg, tau);
     f = reshape(f,ncu,[]);
-    kkgencodeface("Ubou" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir);
+    kkgencodeface("Ubou" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir, true);
 else
     % disp("WARNING: ubou is not defined in the PDE model")
     error("pde.ubou is not defined");
@@ -162,6 +207,14 @@ if isfield(pde, 'qoiboundary')
     kkgencodeface("QoIboundary" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir);
 else
     kknocodeface("QoIboundary" + strn, kkdir);
+end
+if isfield(pde, 'surfacequantities')
+    % Pointwise boundary outputs (heat flux, skin friction, Cp, ...) written to
+    % outbousurf_np*.bin on the ibs boundaries. Same arguments as qoiboundary.
+    f = pde.surfacequantities(u, q, wdg, odg, xdg, time, param, uinf, uhg, nlg, tau);
+    kkgencodeface("SurfaceQuantities" + strn, f(:), xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir, false, true);
+else
+    kknocodeface("SurfaceQuantities" + strn, kkdir);
 end
 if isfield(pde, 'fhat')    
     f = pde.fhat(u1, q1, wdg1, odg1, xdg, time, param, uinf, uhg, nlg, tau, u2, q2, wdg2, odg2);
@@ -227,4 +280,42 @@ else
     end
 end 
 
+% Write model_sizes.hpp so the FrontendGenerated provider can get
+% compile-time size constants without requiring them in pdeapp.txt.
+ncu_   = app.ncu;
+nco_   = app.nco;
+ncw_   = app.ncw;
+nsca_  = app.nsca;
+nvec_  = app.nvec;
+nten_  = app.nten;
+nsurf_ = app.nbqoi;
+nvqoi_ = app.nvqoi;
+if isfield(app, 'nsurfq'), nsurfq_ = app.nsurfq; else, nsurfq_ = 0; end
+nmaterialstate_ = app.nmaterialstate;
+fid = fopen(kkdir + "/model_sizes.hpp", "w");
+fprintf(fid, "#ifndef EXASIM_MODEL_SIZES_HPP\n");
+fprintf(fid, "#define EXASIM_MODEL_SIZES_HPP\n");
+fprintf(fid, "\n");
+fprintf(fid, "namespace exasim_model_sizes {\n");
+fprintf(fid, "    static constexpr int ncu   = %d;\n", ncu_);
+fprintf(fid, "    static constexpr int nco   = %d;\n", nco_);
+fprintf(fid, "    static constexpr int ncw   = %d;\n", ncw_);
+fprintf(fid, "    static constexpr int nsca  = %d;\n", nsca_);
+fprintf(fid, "    static constexpr int nvec  = %d;\n", nvec_);
+fprintf(fid, "    static constexpr int nten  = %d;\n", nten_);
+fprintf(fid, "    static constexpr int nsurf = %d;\n", nsurf_);
+fprintf(fid, "    static constexpr int nvqoi = %d;\n", nvqoi_);
+fprintf(fid, "    static constexpr int nsurfq = %d;\n", nsurfq_);
+fprintf(fid, "    static constexpr int nmaterialstate = %d;\n", nmaterialstate_);
+fprintf(fid, "}\n");
+fprintf(fid, "\n");
+fprintf(fid, "#define EXASIM_MODEL_SIZES_HAS_NSURFQ 1\n");
+fprintf(fid, "\n");
+fprintf(fid, "#endif\n");
+fclose(fid);
+
+% HIP: 1-wavefront workgroups for the generated kernels (see kklaunchbounds.m)
+kklaunchbounds(kkdir);
+
+exasim_sync_kernels(kkdir, mbdir + "/kernels");
 end

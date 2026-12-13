@@ -46,9 +46,10 @@
 #ifndef __GETUHAT
 #define __GETUHAT
 
-template <class M>
+template <class M, class T=dstype, class I=Int>
 inline bool isin(Int ib, Int *a, Int n)
 {
+    using dstype=T;
     bool in = false;
     for (int i=0; i<n; i++) {        
         if (ib == a[i]) {
@@ -60,12 +61,16 @@ inline bool isin(Int ib, Int *a, Int n)
     return in;
 }        
 
-template <class M>
-inline void UhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstruct &master, 
-        meshstruct &mesh, tempstruct &tmp, commonstruct &common, cublasHandle_t handle, 
+template <class M, class T=dstype, class I=Int>
+inline void UhatBlock(solstructT<T,I> &sol, resstructT<T,I> &res, appstructT<T,I> &app, masterstructT<T,I> &master, 
+        meshstructT<T,I> &mesh, tempstructT<T,I> &tmp, commonstructT<T,I> &common, cublasHandle_t handle, 
         Int nd, Int npe, Int npf, Int nc, Int ncu, Int ncx, Int nco, Int f1, Int f2, Int ib, Int backend)
-{        
-    Int ncw = common.ncw;
+{
+    using dstype=T;        
+    // The H endpoint supplied this Dirichlet trace. This also covers cold
+    // recovery and direct evalQ paths; no physical Ubou callback may replace it.
+    if (ib>0 && ib==common.hdgldgBoundary) return;
+    Int ncw = common.components.ncw;
     //Int ncq = ncu*nd;
     Int nf = f2-f1;
     Int nn = npf*nf; 
@@ -76,13 +81,13 @@ inline void UhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstru
     Int n3 = nga*(ncx+nd+1);                    // Jg, uhg
     Int n4 = nga*(ncx+nd+1+ncu);                // ug
     Int n5 = nga*(ncx+nd+1+ncu+nc);             // og
-    Int n6 = nga*(ncx+nd+1+ncu+nc+ncw);         // wg
+    Int n6 = nga*(ncx+nd+1+ncu+nc+nco);         // wg
     
     if (ib==0) {        
         GetFaceNodes(tmp.tempn, sol.udg, mesh.facecon, npf, ncu, npe, nc, f1, f2, 0);
         PutElemNodes(sol.uh, tmp.tempn, npf, ncu, 0, ncu, f1, f2);
     }
-    else if (isin<M>(ib, common.stgib, common.nstgib)) {        
+    else if (isin<M>(ib, common.stgparams.stgib, common.stgparams.nstgib)) {        
         //if (common.mpiRank==0 && ib > 0) printf("ib = %d \n", ib);
         dstype *xgb = &tmp.tempg[0];
         dstype *ogb = &tmp.tempg[nga*ncx];
@@ -93,8 +98,14 @@ inline void UhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstru
             GetFaceNodes(ogb, sol.odg, mesh.facecon, npf, ncu, npe, nco, f1, f2, 1);      
         }
         
-        StgInflowLDG(tmp.tempn, xgb, ogb, app.physicsparam, app.stgdata, 
-                          app.stgparam, common.time, nga, common.stgNmode, common.nd);          
+        if (common.stgparams.stgchem == 1) {
+            StgInFlowLDGchem(tmp.tempn, xgb, ogb, app.physicsparam, app.uinf, app.stgdata,
+                             app.stgparam, common.timestate.time, nga, common.stgparams.stgNmode, common.grid.nd);
+        }
+        else {
+            StgInflowLDG(tmp.tempn, xgb, ogb, app.physicsparam, app.stgdata,
+                         app.stgparam, common.timestate.time, nga, common.stgparams.stgNmode, common.grid.nd);
+        }
 
         PutElemNodes(sol.uh, tmp.tempn, npf, ncu, 0, ncu, f1, f2);
     }
@@ -124,6 +135,9 @@ inline void UhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstru
         if (nco>0) {
             GetFaceNodes(&tmp.tempg[n5], sol.odg, mesh.facecon, npf, nco, npe, nco, f1, f2, 1);       
         }
+        if (ncw>0)
+            GetFaceNodes(&tmp.tempg[n6], sol.wdg, mesh.facecon, npf, ncw, npe, ncw, f1, f2, 1);
+        GetElemNodes(&tmp.tempg[n3], sol.uh, npf, ncu, 0, ncu, f1, f2);
                 
         EXASIM_DRIVER_CALL(UbouDriver, tmp.tempn, &tmp.tempg[n0], &tmp.tempg[n4], &tmp.tempg[n5], &tmp.tempg[n6], &tmp.tempg[n3], 
                  &tmp.tempg[n1], mesh, master, app, sol, tmp, common, npf, f1, f2, ib, backend);
@@ -132,18 +146,19 @@ inline void UhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstru
     }
 }
 
-template <class M>
-inline void GetUhat(solstruct &sol, resstruct &res, appstruct &app, masterstruct &master, 
-        meshstruct &mesh, tempstruct &tmp, commonstruct &common, cublasHandle_t handle, 
+template <class M, class T=dstype, class I=Int>
+inline void GetUhat(solstructT<T,I> &sol, resstructT<T,I> &res, appstructT<T,I> &app, masterstructT<T,I> &master, 
+        meshstructT<T,I> &mesh, tempstructT<T,I> &tmp, commonstructT<T,I> &common, cublasHandle_t handle, 
         Int nbf1, Int nbf2, Int backend)
-{        
-    Int nc = common.nc; // number of compoments of (u, q, p)
-    Int ncu = common.ncu;// number of compoments of (u)
-    Int nco = common.nco;// number of compoments of (o)
-    Int ncx = common.ncx;// number of compoments of (xdg)   
-    Int nd = common.nd;     // spatial dimension        
-    Int npe = common.npe; // number of nodes on master element
-    Int npf = common.npf; // number of nodes on master face      
+{
+    using dstype=T;        
+    Int nc = common.components.nc; // number of compoments of (u, q, p)
+    Int ncu = common.components.ncu;// number of compoments of (u)
+    Int nco = common.components.nco;// number of compoments of (o)
+    Int ncx = common.components.ncx;// number of compoments of (xdg)   
+    Int nd = common.grid.nd;     // spatial dimension        
+    Int npe = common.grid.npe; // number of nodes on master element
+    Int npf = common.grid.npf; // number of nodes on master face      
     
     for (Int j=nbf1; j<nbf2; j++) {
         Int f1 = common.fblks[3*j]-1;
@@ -157,12 +172,17 @@ inline void GetUhat(solstruct &sol, resstruct &res, appstruct &app, masterstruct
 
 #ifdef HAVE_ENZYME
 //// Method 2
-template <class M>
-inline void dUhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstruct &master, 
-        meshstruct &mesh, tempstruct &tmp, commonstruct &common, cublasHandle_t handle, 
+template <class M, class T=dstype, class I=Int>
+inline void dUhatBlock(solstructT<T,I> &sol, resstructT<T,I> &res, appstructT<T,I> &app, masterstructT<T,I> &master, 
+        meshstructT<T,I> &mesh, tempstructT<T,I> &tmp, commonstructT<T,I> &common, cublasHandle_t handle, 
         Int nd, Int npe, Int npf, Int nc, Int ncu, Int ncx, Int nco, Int f1, Int f2, Int ib, Int backend)
-{        
-    Int ncw = common.ncw;
+{
+    using dstype=T;        
+    if (ib>0 && ib==common.hdgldgBoundary) {
+        ArraySetValue(sol.duh + npf*ncu*f1, T(0), npf*ncu*(f2-f1));
+        return;
+    }
+    Int ncw = common.components.ncw;
     //Int ncq = ncu*nd;
     Int nf = f2-f1;
     Int nn = npf*nf; 
@@ -173,10 +193,10 @@ inline void dUhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstr
     Int n3 = nga*(ncx+nd+1);                    // Jg, uhg
     Int n4 = nga*(ncx+nd+1+ncu);                // ug
     Int n5 = nga*(ncx+nd+1+ncu+nc);             // og
-    Int n6 = nga*(ncx+nd+1+ncu+nc+ncw);         // wg
-    Int n7 = nga*(ncx+nd+1+ncu+nc+ncw+ncw);     // duhg
-    Int n8 = nga*(ncx+nd+1+ncu+nc+ncw+ncw+ncu); // dug
-    Int n9 = nga*(ncx+nd+1+ncu+nc+ncw+ncw+ncu+nc); // dwg
+    Int n6 = nga*(ncx+nd+1+ncu+nc+nco);         // wg
+    Int n7 = nga*(ncx+nd+1+ncu+nc+nco+ncw);     // duhg
+    Int n8 = nga*(ncx+nd+1+ncu+nc+nco+ncw+ncu); // dug
+    Int n9 = nga*(ncx+nd+1+ncu+nc+nco+ncw+ncu+nc); // dwg
 
     if (ib==0) { 
         GetFaceNodes(tmp.tempn, sol.udg, mesh.facecon, npf, ncu, npe, nc, f1, f2, 0);
@@ -187,6 +207,30 @@ inline void dUhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstr
         GetFaceNodes(tmp.tempn, sol.dudg, mesh.facecon, npf, ncu, npe, nc, f1, f2, 0);
         PutElemNodes(sol.duh, tmp.tempn, npf, ncu, 0, ncu, f1, f2);
     } 
+    else if (isin<M>(ib, common.stgparams.stgib, common.stgparams.nstgib)) {
+        // The STG trace is prescribed independently of the interior state,
+        // so its directional derivative with respect to udg is zero.
+        dstype *xgb = &tmp.tempg[0];
+        dstype *ogb = &tmp.tempg[nga*ncx];
+        GetArrayAtIndex(xgb, sol.xdg, &mesh.findxdg1[npf*ncx*f1], nn*ncx);
+        if (nco>0)
+            GetFaceNodes(ogb, sol.odg, mesh.facecon, npf, ncu, npe, nco, f1, f2, 1);
+
+        if (common.stgparams.stgchem == 1) {
+            StgInFlowLDGchem(tmp.tempn, xgb, ogb, app.physicsparam, app.uinf,
+                             app.stgdata, app.stgparam, common.timestate.time,
+                             nga, common.stgparams.stgNmode, common.grid.nd);
+        }
+        else {
+            StgInflowLDG(tmp.tempn, xgb, ogb, app.physicsparam, app.stgdata,
+                         app.stgparam, common.timestate.time, nga,
+                         common.stgparams.stgNmode, common.grid.nd);
+        }
+        PutElemNodes(sol.uh, tmp.tempn, npf, ncu, 0, ncu, f1, f2);
+
+        ArraySetValue(tmp.tempn, zero, nn*ncu);
+        PutElemNodes(sol.duh, tmp.tempn, npf, ncu, 0, ncu, f1, f2);
+    }
     else {
         // Geometry information
         GetArrayAtIndex(tmp.tempn, sol.xdg, &mesh.findxdg1[npf*ncx*f1], nn*ncx);
@@ -210,31 +254,41 @@ inline void dUhatBlock(solstruct &sol, resstruct &res, appstruct &app, masterstr
         // v = dudg = tmp.tmpg[n8]
         GetArrayAtIndex(&tmp.tempg[n8], sol.dudg, &mesh.findudg1[npf*nc*f1], nn*nc);
 
-        // TODO: need to decide whether to set to 0 out here or inside drivers
+        if (nco>0)
+            GetFaceNodes(&tmp.tempg[n5], sol.odg, mesh.facecon, npf, nco, npe, nco, f1, f2, 1);
+        if (ncw>0) {
+            GetFaceNodes(&tmp.tempg[n6], sol.wdg, mesh.facecon, npf, ncw, npe, ncw, f1, f2, 1);
+            GetFaceNodes(&tmp.tempg[n9], sol.dwdg, mesh.facecon, npf, ncw, npe, ncw, f1, f2, 1);
+        }
+        // Include the trace derivative from an earlier MPI stage.
+        GetElemNodes(&tmp.tempg[n3], sol.uh, npf, ncu, 0, ncu, f1, f2);
+        GetElemNodes(&tmp.tempg[n7], sol.duh, npf, ncu, 0, ncu, f1, f2);
         ArraySetValue(tmp.tempn, zero, 2*nn*ncu);
 
         // uhat = tempn[0], duhat = tempn[nn*ncu]
         EXASIM_DRIVER_CALL(UbouDriver, &tmp.tempn[0], &tmp.tempn[nn*ncu], &tmp.tempg[n0], &tmp.tempg[n4], &tmp.tempg[n8],
-                &tmp.tempg[n5], &tmp.tempg[n6], &tmp.tempg[n9], &tmp.tempg[n3], 
+                &tmp.tempg[n5], &tmp.tempg[n6], &tmp.tempg[n9], &tmp.tempg[n3], &tmp.tempg[n7],
                 &tmp.tempg[n1], mesh, master, app, sol, tmp, common, npf, f1, f2, ib, backend);
 
-        //Update sol.duh = (duhat/du) v   
+        PutElemNodes(sol.uh, tmp.tempn, npf, ncu, 0, ncu, f1, f2);
+        //Update sol.duh = (duhat/du) v
         PutElemNodes(sol.duh, &tmp.tempn[nn*ncu], npf, ncu, 0, ncu, f1, f2);
     }
 }
 
-template <class M>
-inline void GetdUhat(solstruct &sol, resstruct &res, appstruct &app, masterstruct &master, 
-        meshstruct &mesh, tempstruct &tmp, commonstruct &common, cublasHandle_t handle, 
+template <class M, class T=dstype, class I=Int>
+inline void GetdUhat(solstructT<T,I> &sol, resstructT<T,I> &res, appstructT<T,I> &app, masterstructT<T,I> &master, 
+        meshstructT<T,I> &mesh, tempstructT<T,I> &tmp, commonstructT<T,I> &common, cublasHandle_t handle, 
         Int nbf1, Int nbf2, Int backend)
-{        
-    Int nc = common.nc; // number of compoments of (u, q, p)
-    Int ncu = common.ncu;// number of compoments of (u)
-    Int nco = common.nco;// number of compoments of (o)
-    Int ncx = common.ncx;// number of compoments of (xdg)   
-    Int nd = common.nd;     // spatial dimension        
-    Int npe = common.npe; // number of nodes on master element
-    Int npf = common.npf; // number of nodes on master face      
+{
+    using dstype=T;        
+    Int nc = common.components.nc; // number of compoments of (u, q, p)
+    Int ncu = common.components.ncu;// number of compoments of (u)
+    Int nco = common.components.nco;// number of compoments of (o)
+    Int ncx = common.components.ncx;// number of compoments of (xdg)   
+    Int nd = common.grid.nd;     // spatial dimension        
+    Int npe = common.grid.npe; // number of nodes on master element
+    Int npf = common.grid.npf; // number of nodes on master face      
     
     for (Int j=nbf1; j<nbf2; j++) {
         Int f1 = common.fblks[3*j]-1;
@@ -249,4 +303,3 @@ inline void GetdUhat(solstruct &sol, resstruct &res, appstruct &app, masterstruc
 #endif
 
 #endif
-

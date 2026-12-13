@@ -29,7 +29,8 @@ struct ParsedSpec {
         "Flux", "Source", "Tdfunc", "Ubou", "Fbou", "FbouHdg",
         "Sourcew", "Output", "Monitor", "Initu", "Initq", "Inituq",
         "Initw", "Initv", "Avfield", "Fint", "EoS", "VisScalars", 
-        "VisVectors", "VisTensors", "QoIvolume", "QoIboundary","Fext"};
+        "VisVectors", "VisTensors", "QoIvolume", "QoIboundary","Fext",
+        "Materialstate", "SurfaceQuantities"};  // append only: CodeCompiler indexes isoutput by position
     std::vector<bool> isoutput;     
     std::string datatype = "dstype";
     std::string framework = "kokkos";
@@ -39,6 +40,9 @@ struct ParsedSpec {
     std::string symenginepath = "";
     std::string modelfile = "";
     bool exasim;
+    int nfint = 0;
+    int maxinteractioncondition = 0;
+    bool hasinteractiongraph = false;
     std::vector<FunctionDef> functions;
 };
 

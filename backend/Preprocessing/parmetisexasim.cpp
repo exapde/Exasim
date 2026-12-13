@@ -2213,18 +2213,8 @@ inline void buildElemsend(const Mesh& mesh, DMD& dmd, MPI_Comm comm)
     }
 }
 
-// Helper: map C++ type to MPI_Datatype
-template<typename T>
-MPI_Datatype mpi_type();
-
-template<>
-inline MPI_Datatype mpi_type<double>() { return MPI_DOUBLE; }
-
-template<>
-inline MPI_Datatype mpi_type<float>()  { return MPI_FLOAT; }
-
-template<>
-inline MPI_Datatype mpi_type<int>()    { return MPI_INT; }
+// Helper mpi_type<T>() -> MPI_Datatype is now defined ONCE in backend/Common/common.h (Phase 3),
+// early enough to be visible to the halo-exchange + reduction sites too. (Was duplicated here.)
 
 template<typename T>
 inline void sendrecvdata(
@@ -3003,17 +2993,17 @@ DMD initializeDMD(Mesh& mesh, const Master& master, const PDE& pde, MPI_Comm com
         compute_dgnodes(mesh.xdg.data(), mesh.p.data(), mesh.t.data(), master.phielem.data(), master.npe, mesh.dim, mesh.ne, mesh.nve);
         if (!mesh.curvedBoundaryLevelSets.empty()) {
             project_dgnodes_onto_curved_boundaries(mesh.xdg.data(), mesh.t2t.data(), master.perm.data(),
-                    mesh.curvedBoundaries.data(), mesh.curvedBoundaryLevelSets,
+                    mesh.curvedBoundaries.data(), (int)mesh.curvedBoundaries.size(), mesh.curvedBoundaryLevelSets,
                     mesh.dim, master.porder, master.npe, master.npf, mesh.nfe, mesh.ne, -1);
         } else {
             project_dgnodes_onto_curved_boundaries(mesh.xdg.data(), mesh.t2t.data(), master.perm.data(),
-                    mesh.curvedBoundaries.data(),
+                    mesh.curvedBoundaries.data(), (int)mesh.curvedBoundaries.size(),
                     mesh.curvedBoundaryExprs, mesh.dim, master.porder, master.npe, master.npf,
                     mesh.nfe, mesh.ne, -1);
         }
         if (rank==0) std::cout << "Finished computing dgnodes.\n";
     }
-    else 
+    else if (pde.uniformrefinementlevel <= 0) // else uniformRefineParMesh already read + prolongated it
       readParFieldFromBinaryFile(make_path(pde.datapath, pde.xdgfile), mesh.elemGlobalID, mesh.xdg, mesh.xdgdims);
             
     // HOT.7.17 — must run BEFORE setperiodicfaces. setperiodicfaces
@@ -3131,11 +3121,11 @@ inline void writemesh(Mesh& mesh, const DMD& dmd, const PDE& pde, const Master& 
     writeVectorAsDoubles(out, dmd.elempart);
     writeVectorAsDoubles(out, dmd.elempartpts);
 
-    if (pde.hybrid > 0) {
-        writeVectorAsDoubles(out, master.perm);  
-        writeVectorAsDoubles(out, mesh.bf);      
-        writeVectorAsDoubles(out, mesh.cartGridPart);
-    }
+    // Always write connectivity metadata (perm/bf/cartGridPart): the backend needs it for LDG
+    // (hybrid==0) as well as HDG, so gating on hybrid left LDG runs without required data.
+    writeVectorAsDoubles(out, master.perm);
+    writeVectorAsDoubles(out, mesh.bf);
+    writeVectorAsDoubles(out, mesh.cartGridPart);
 
     writeVectorAsDoubles(out, mesh.tg);
     writeVectorAsDoubles(out, mesh.boundaryConditions);
@@ -3174,16 +3164,18 @@ inline void writesol(Mesh& mesh, const DMD& dmd, const PDE& pde, const Master& m
     nsize[0] = static_cast<double>(ndims.size());
     nsize[1] = master.npe*mesh.dim*ne;
 
+    // With uniformrefinementlevel > 0, uniformRefineParMesh already read + prolongated these.
+    const bool readfields = (pde.uniformrefinementlevel <= 0);
     if (pde.udgfile != "") {
-      readParFieldFromBinaryFile(make_path(pde.datapath, pde.udgfile), mesh.elemGlobalID, mesh.udg, mesh.udgdims);      
+      if (readfields) readParFieldFromBinaryFile(make_path(pde.datapath, pde.udgfile), mesh.elemGlobalID, mesh.udg, mesh.udgdims);
       nsize[2] = master.npe*mesh.udgdims[1]*ne;
     }
     if (pde.vdgfile != "") {
-      readParFieldFromBinaryFile(make_path(pde.datapath, pde.vdgfile), mesh.elemGlobalID, mesh.vdg, mesh.vdgdims);   
+      if (readfields) readParFieldFromBinaryFile(make_path(pde.datapath, pde.vdgfile), mesh.elemGlobalID, mesh.vdg, mesh.vdgdims);
       nsize[3] = master.npe*mesh.vdgdims[1]*ne;
     }
     if (pde.wdgfile != "") {
-      readParFieldFromBinaryFile(make_path(pde.datapath, pde.wdgfile), mesh.elemGlobalID, mesh.wdg, mesh.wdgdims);   
+      if (readfields) readParFieldFromBinaryFile(make_path(pde.datapath, pde.wdgfile), mesh.elemGlobalID, mesh.wdg, mesh.wdgdims);
       nsize[4] = master.npe*mesh.wdgdims[1]*ne;
     }
 

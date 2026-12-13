@@ -12,6 +12,7 @@ namespace exasim_model_1 {
 #include "KokkosUhat.cpp"
 #include "KokkosStab.cpp"
 #include "KokkosSource.cpp"
+#include "KokkosMaterialstate.cpp"
 #include "KokkosSourcew.cpp"
 #include "KokkosOutput.cpp"
 #include "KokkosMonitor.cpp"
@@ -40,6 +41,7 @@ namespace exasim_model_1 {
 #include "HdgFext.cpp"
 #include "HdgFextonly.cpp"
 #include "HdgSource.cpp"
+#include "HdgMaterialstate.cpp"
 #include "HdgSourcew.cpp"
 #include "HdgSourcewonly.cpp"
 #include "HdgEoS.cpp"
@@ -48,5 +50,16 @@ namespace exasim_model_1 {
 #include "KokkosVisTensors.cpp"
 #include "KokkosQoIvolume.cpp"
 #include "KokkosQoIboundary.cpp"
+#if __has_include("KokkosSurfaceQuantities.cpp")
+#include "KokkosSurfaceQuantities.cpp"
+#else
+// Kernel sets that predate surfacequantities: nothing to evaluate (nsurfq == 0).
+void KokkosSurfaceQuantities(dstype*, const dstype*, const dstype*, const dstype*, const dstype*,
+             const dstype*, const dstype*, const dstype*, const dstype*, const dstype*, const dstype,
+             const int, const int, const int, const int, const int, const int, const int,
+             const int, const int)
+{
+}
+#endif
 
 }

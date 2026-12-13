@@ -1,11 +1,9 @@
-% Add Exasim to Matlab search path
-cdir = pwd(); ii = strfind(cdir, "Exasim");
-ii = ii(end);
-run(cdir(1:(ii+5)) + "/install/setpath.m");
+% Put the Exasim MATLAB frontend on the path. For an installed Exasim use
+% run('<prefix>/share/exasim/matlab/exasim_setup.m') instead.
+run(fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', 'frontends', 'Matlab', 'exasim_setup.m'));
 
 % initialize pde structure and mesh structure
 [pde,~] = initializeexasim();
-pde.buildpath = string(pwd()) + "/ns";
 
 % Define a PDE model: governing equations, initial solutions, and boundary conditions
 pde.model = "ModelD";          % ModelC, ModelD, ModelW
@@ -41,7 +39,7 @@ avs = 0.0;                      % shear viscosity parameter
 sb0 = 0.02;                     % cutoff  dilatation
 sb1 = 2.5;                      % maximum dilatation 
 
-pde.physicsparam = [gam Re Pr Minf rinf ruinf rvinf rEinf Tinf Tref Twall avb avk avs pde.porder sb0 sb1];
+pde.physicsparam = [gam Re Pr Minf rinf ruinf rvinf rEinf Tinf Tref Twall];
 pde.tau = 1.0;                  % DG stabilization parameter
 pde.GMRESrestart = 100;         %try 50
 pde.linearsolvertol = 1e-8; % GMRES tolerance
@@ -75,7 +73,7 @@ mesh.vdg(:,1,:) = 0.04.*tanh(dist*30);
 mesh.udg = sol;
 [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 runcode(pde, 1); % run C++ code
-sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+sol = fetchsolution(pde,master,dmd, pde.datapath + "/dataout" + model_strn(pde));
 figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],2,1);
 
 disp("Iter 3")
@@ -83,7 +81,7 @@ mesh.vdg(:,1,:) = 0.025.*tanh(dist*30);
 mesh.udg = sol;
 [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 runcode(pde, 1); % run C++ code
-sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+sol = fetchsolution(pde,master,dmd, pde.datapath + "/dataout" + model_strn(pde));
 figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],2,1);
 
 disp("Iter 4")
@@ -91,7 +89,7 @@ mesh.vdg(:,1,:) = 0.025.*tanh(dist*5);
 mesh.udg = sol;
 [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 runcode(pde, 1); % run C++ code
-sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+sol = fetchsolution(pde,master,dmd, pde.datapath + "/dataout" + model_strn(pde));
 figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[]);
 
 % mesh1 = hdgmesh(mesh,pde.porder);

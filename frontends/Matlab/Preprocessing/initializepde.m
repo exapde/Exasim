@@ -11,15 +11,22 @@ pde.usecmake = 1;
 pde.mpirun = "mpirun";
 pde.metis = "mpmetis";
 pde.gmsh = "gmsh";
-pde.paraview = "/Applications/ParaView-6.1.0.app/Contents/MacOS/paraview";
+% Bare command, resolved on demand by vis.m -> findexec (PATH + common dirs).
+% Do not hardcode a version-specific absolute path; set pde.paraview yourself
+% to override (e.g. "/Applications/ParaView-6.1.0.app/Contents/MacOS/paraview").
+pde.paraview = "paraview";
 pde.enzyme = [];
 pde.codegenerator = "";
 
 pde.codename = "Exasim";
-cdir = pwd(); ii = strfind(cdir, pde.codename);
-pde.exasimpath = cdir(1:(ii+5));
-pde.buildpath = pde.exasimpath + "/build";
-pde.backendpath = pde.exasimpath + "/backend";
+% Runtime data (datain/, dataout/) goes under datapath (user-visible);
+% generated code and the solver build live in the hidden builddir.
+pde.datapath = pwd();
+pde.builddir = string(fullfile(pwd(), ".exasim"));
+pde.buildpath = pde.builddir;
+pde.modelid = -1;    % external builtin model ID; -1 = auto (100 + modelnumber), resolved in cmakecompile
+pde.exasimpath = ""; % Exasim install prefix; resolved by cmakecompile
+pde.materialdatabase = "";
 pde.version = version;
 pde.appname = "app";
 pde.platform = "cpu";
@@ -32,6 +39,7 @@ pde.gpulibflags = "";
 pde.pdemodel="ModelD";
 pde.modelnumber = 0;
 pde.builtinmodelID = 0;
+pde.frontendgenerated = 1;
 
 pde.Cxxpreprocessing = 1;
 pde.preprocessmode = 1;
@@ -47,14 +55,18 @@ pde.ncx = 1;
 pde.ncw = 0;
 pde.nce = 0;
 pde.nsca = 0;
+pde.ncm = 0;
 pde.nvec = 0;
 pde.nten = 0;
 pde.nbqoi = 0;
 pde.nvqoi = 0;
+pde.nsurfq = 0;
+pde.nmaterialstate = 0;
 pde.neb = 512*8;
 pde.nfb = 512*16;
 pde.elemtype = 1;
 pde.nodetype = 1;
+pde.uniformrefinementlevel = 0; % refine the input mesh uniformly this many times
 pde.hybrid = 0;
 pde.tdep = 0;
 pde.wave = 0;
@@ -62,6 +74,7 @@ pde.linearproblem = 0;
 pde.subproblem = 0;
 pde.debugmode = 0;
 pde.stgNmode = 0;
+pde.stgchem = 0;
 pde.porder = 1;
 pde.pgauss = 2;
 pde.temporalscheme = 0;
@@ -75,15 +88,21 @@ pde.SGSmodel = 0;
 pde.ALE = 0;
 pde.AV = 0;
 pde.AVdistfunction = 0;
+pde.distanceboundaryconditions = [];
 pde.AVsmoothingIter = 2;
 pde.frozenAVflag = 1;
 pde.nonlinearsolver = 0;
 pde.linearsolver = 0;
 pde.NLiter = 20;
 pde.linearsolveriter = 200;
+pde.NewtonGMRESfirst = 0; % GMRES cap for Newton iteration 0 (0: off)
+pde.NewtonGMRESgrowth = 0.0; % growth of that cap per Newton iteration (0: off)
 pde.GMRESrestart = 100;
 pde.GMRESortho = 0;
 pde.preconditioner = 1;
+pde.compositehdg = 0;
+pde.compositebatchsize = 1024;
+pde.compositebc = []; % full composite trace coupling on selected BC codes
 pde.precMatrixType = 0;
 pde.ppdegree = 0;
 pde.NLMatrixType = 0;
@@ -96,11 +115,15 @@ pde.saveSolFreq = 1;
 pde.saveSolOpt = 1;
 pde.timestepOffset = 0;
 pde.saveSolBouFreq = 0;
-pde.ibs = 0;
+pde.ibs = 0;           % boundary (scalar) or boundaries (vector) to save on
+pde.saveSolBouLoc = 0; % surfacequantities at 0 = face nodes, 1 = face Gauss points
 pde.compudgavg = 0;
 pde.extFhat = 0;
 pde.extUhat = 0;
 pde.extStab = 0;
+pde.saveParaview = 0;
+pde.physicsparamwarmstart = 0;
+pde.executionmode = 0;
 pde.saveResNorm = 0;
 
 pde.time = 0.0;
@@ -118,8 +141,36 @@ pde.wmDistances = [];
 pde.stgib = [];
 pde.vindx = [];
 pde.interfacefluxmap = [];
+pde.interfacetype = 0; % [nonmatching] 0: conformal interface, 1: non-matching (app.problem[34])
 pde.avparam1 = [];
 pde.avparam2 = [];
+pde.AVcontinuationIter = 0; % >= 2 regenerates and overrides avparam1/avparam2
+pde.AVcontinuationLogScale = 1.0; % loginc spacing parameter
+pde.AVcoeffStart = 0.0;
+pde.AVcoeffEnd = 0.0;
+pde.AVsmoothingMethod = 0; % 0: DG2CG2, 1: internal HDG Helmholtz filter
+pde.AVHelmholtzCoeff = 1.0; % multiplier for sqrt(smoothed nodal Jacobian)
+pde.meshadaptenabled = 0;
+pde.meshadaptfield = 1; % one-based VisScalars component used by the discontinuity sensor
+pde.meshadaptavcomponent = 1; % one-based AV component
+pde.meshadaptsmoothingpasses = 30;
+pde.meshadaptiterations = 1;
+pde.meshadaptalpha = 0.25;
+pde.meshadaptqmin = 0.2;
+pde.meshadaptqmax = 0.8;
+pde.meshadaptHelmholtzCoeff = 0.02;
+pde.meshadapttargetexponent = 2.0;
+pde.meshadaptpoissonratio = 0.2;
+pde.meshadaptyoungmodulus = 1.0;
+pde.meshadaptminimumyoungmodulus = 1.0e-3;
+pde.meshadaptshearscale = 1.0;
+pde.meshadaptvolumetricscale = 1.0;
+pde.meshadaptforcescale = 1.0;
+pde.meshadaptdamping = 1.0;
+pde.meshadaptminimumjacobianratio = 1.0e-8;
+pde.meshadaptHelmholtzTau = 2.0;
+pde.meshadaptelasticitytau = 1.0e3;
+pde.meshadaptboundaryconditions = [];
 
 pde.tau = 1.0; 
 pde.externalparam = [0.0 0.0]; 
@@ -127,16 +178,18 @@ pde.uinf = [0.0 0.0];
 pde.dt = 0.0;  
 pde.factor = [];  
 pde.physicsparam = [0.0 0.0]; 
+pde.physicsparamsweep = [];
 pde.solversparam = []; 
 pde.stgdata = []; 
 pde.stgparam = []; 
 
 pde.soltime = 1;
 pde.vistime = 1;
-pde.visfilename = pde.buildpath + "/dataout/output";  
+pde.visfilename = pde.datapath + "/dataout/output";  
+pde.dataoutpath = "";
 pde.viselem = [];
 
-pde.dae_alpha = 1.0;
+pde.dae_alpha = 0.0;
 pde.dae_beta = 0.0;
 pde.dae_gamma = 0.0;
 pde.dae_epsilon = 0.0;
@@ -151,8 +204,3 @@ pde.fbou = "fbou";
 pde.fhat = "fhat";
 pde.source = "source";
 pde.arg = {};
-
-
-
-
-

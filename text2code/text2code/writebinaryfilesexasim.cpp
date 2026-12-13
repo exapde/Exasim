@@ -239,13 +239,13 @@ void writemesh(const PDE& pde,
     // writeVectorAsDoubles(out, conn.cole2f2);     //
     // writeVectorAsDoubles(out, conn.ent2ind2);    //
 
-    if (pde.hybrid > 0) {
-        // writeVectorAsDoubles(out, conn.f2t);     //
-        // writeVectorAsDoubles(out, conn.elemcon); //
-        writeVectorAsDoubles(out, master.perm);  
-        writeVectorAsDoubles(out, bf);      
-        writeVectorAsDoubles(out, mesh.cartGridPart);
-    }
+    // Always write connectivity metadata (perm/bf/cartGridPart): the backend needs it for LDG
+    // (hybrid==0) as well as HDG, so gating on hybrid left LDG runs without required data.
+    // writeVectorAsDoubles(out, conn.f2t);     //
+    // writeVectorAsDoubles(out, conn.elemcon); //
+    writeVectorAsDoubles(out, master.perm);
+    writeVectorAsDoubles(out, bf);
+    writeVectorAsDoubles(out, mesh.cartGridPart);
 
     vector<int> ti(nve*ne); 
     select_columns(ti.data(), mesh.t.data(), dmd.elempart.data(), nve, ne); 
@@ -288,12 +288,75 @@ void writemesh(const PDE& pde,
 // }
 // #endif
 
+static std::filesystem::path resolve_input_path(const std::string& base, const std::string& filename)
+{
+    std::filesystem::path p(filename);
+    if (p.is_absolute())
+        return p.lexically_normal();
+    return (std::filesystem::path(base) / p).lexically_normal();
+}
+
+static void write_materialdatabase_values_as_binary(const std::filesystem::path& source,
+                                                    const std::filesystem::path& destination)
+{
+    std::ifstream in(source);
+    if (!in)
+        error("Could not open pde.materialdatabase file for reading: " + source.string());
+
+    std::ofstream out(destination, std::ios::binary);
+    if (!out)
+        error("Could not open materialdatabase.bin for writing: " + destination.string());
+
+    std::string line;
+    while (std::getline(in, line)) {
+        std::size_t comment = std::string::npos;
+        for (const std::string marker : {"#", "%", "//"}) {
+            const std::size_t pos = line.find(marker);
+            if (pos != std::string::npos && (comment == std::string::npos || pos < comment))
+                comment = pos;
+        }
+        if (comment != std::string::npos)
+            line.erase(comment);
+        std::istringstream values(line);
+        double value = 0.0;
+        while (values >> value)
+            out.write(reinterpret_cast<const char*>(&value), sizeof(double));
+    }
+}
+
+static void stageMaterialDatabase(const PDE& pde)
+{
+    if (pde.materialdatabase.empty())
+        return;
+
+    const std::filesystem::path source = resolve_input_path(pde.datapath, pde.materialdatabase);
+    if (!std::filesystem::is_regular_file(source))
+        error("pde.materialdatabase file not found: " + source.string());
+
+    const std::filesystem::path destination =
+        std::filesystem::path(pde.datainpath) / "materialdatabase.bin";
+    std::string ext = source.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (ext == ".bin") {
+        std::filesystem::copy_file(source, destination,
+                                   std::filesystem::copy_options::overwrite_existing);
+    }
+    else if (ext == ".dat") {
+        write_materialdatabase_values_as_binary(source, destination);
+    }
+    else {
+        error("Unsupported pde.materialdatabase format '" + ext + "'. Expected .dat or .bin.");
+    }
+}
+
 void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSpec& spec) 
 {
     bool callbuildConn = false;
 
     ensure_dir(pde.datainpath);
     ensure_dir(pde.dataoutpath);
+    stageMaterialDatabase(pde);
     
     for (const auto& vec : spec.vectors) {
         const std::string& name = vec.first;
@@ -312,6 +375,9 @@ void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSp
         if (spec.functions[i].name == "VisTensors") pde.nten = spec.functions[i].outputsize/(pde.nd*pde.nd);
         if (spec.functions[i].name == "QoIboundary") pde.nsurf = spec.functions[i].outputsize;
         if (spec.functions[i].name == "QoIvolume") pde.nvqoi = spec.functions[i].outputsize;
+        if (spec.functions[i].name == "Monitor") pde.ncm = spec.functions[i].outputsize;
+        if (spec.functions[i].name == "SurfaceQuantities") pde.nsurfq = spec.functions[i].outputsize;
+        if (spec.functions[i].name == "Materialstate") pde.nmaterialstate = spec.functions[i].outputsize;
     }
     
     writepde(pde, make_path(pde.datainpath, "app.bin"));
@@ -345,7 +411,7 @@ void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSp
             //cout<<mesh.nf<<", "<<pde.coupledinterface<<": here 1"<<endl;
             vector<DMD> dmd(pde.mpiprocs);            
             if (pde.hybrid==1)         
-                build_dmdhdg(dmd, mesh.t2t.data(), mesh.elem2cpu.data(), mesh.inte.data(), mesh.nfe, mesh.ne, pde);
+                build_dmdhdg(dmd, mesh.t2t.data(), mesh.elem2cpu.data(), mesh.inte.data(), static_cast<int>(mesh.inte.size()), mesh.nfe, mesh.ne, pde);
             else build_dmdldg(dmd, mesh.t2t.data(), mesh.elem2cpu.data(), mesh.nfe, mesh.ne, pde);                
             
             for (int n=0; n<pde.mpiprocs; n++) {
@@ -378,8 +444,12 @@ void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSp
                 CPUFREE(fi);
             //}
     
-            writesol(pde, mesh, master, dmd.elempart, make_path(pde.datainpath , "sol.bin"));    
-            writemesh(pde, mesh, master, dmd, bf, make_path(pde.datainpath, "mesh.bin"));      
+            // [nonmatching] Phase 9: numbered names for a one-rank coupled model, as MATLAB
+            // preprocessing writes them; the coupled solver reads sol<k>.bin/mesh<k>.bin.
+            const std::string suffix =
+                (pde.coupledinterface > 0 || !pde.interactions.empty()) ? "1" : "";
+            writesol(pde, mesh, master, dmd.elempart, make_path(pde.datainpath , "sol" + suffix + ".bin"));
+            writemesh(pde, mesh, master, dmd, bf, make_path(pde.datainpath, "mesh" + suffix + ".bin"));
         }    
     }
 

@@ -1,23 +1,26 @@
-% Add Exasim to Matlab search path
-cdir = pwd(); ii = strfind(cdir, "Exasim");
-run(cdir(1:(ii+5)) + "/install/setpath.m");
+% Put the Exasim MATLAB frontend on the path. For an installed Exasim use
+% run('<prefix>/share/exasim/matlab/exasim_setup.m') instead.
+run(fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', 'frontends', 'Matlab', 'exasim_setup.m'));
 
 % initialize pde structure and mesh structure
 [pde,mesh] = initializeexasim();
+%pde.sharedbuild = 1;
 
 % Define a PDE model: governing equations, initial solutions, and boundary conditions
 pde.model = "ModelD";          % ModelC, ModelD, ModelW
 pde.modelfile = "pdemodel";    % name of a file defining the PDE model
+pde.saveParaview = 1;
 
 % Choose computing platform and set number of processors
 pde.platform = "cpu";         % choose this option if NVIDIA GPUs are available
-pde.mpiprocs = 4;             % number of MPI processors
+pde.mpiprocs = 1;             % number of MPI processors
 pde.hybrid = 1;               % 0 -> LDG, 1 -> HDG
 pde.debugmode = 0;
 pde.nd = 2;
 
 % Set discretization parameters, physical parameters, and solver parameters
-pde.porder = 3;             % polynomial degree
+pde.uniformrefinementlevel=1;
+pde.porder = 2;             % polynomial degree
 pde.pgauss = 2*pde.porder;
 pde.physicsparam = 1;       % unit thermal conductivity
 pde.tau = 1.0;              % DG stabilization parameter
@@ -26,6 +29,7 @@ pde.ppdegree = 1;          % degree of polynomial preconditioner
 pde.RBdim = 0;
 pde.GMRESrestart = 50;
 pde.saveSolBouFreq = 1;
+pde.preconditioner = 1;
 pde.ibs = 1;
 
 % create a grid of 8 by 8 on the unit square
@@ -48,7 +52,7 @@ figure(1); clf; scaplot(mesh,sol(:,1,:),[],2); axis on; axis equal; axis tight;
 % [AE0, FE0, DUDG0, DUDG_DUH0, D0, F0, K0, H0] = uEquationSchurExasim(dataout + "0", pde, npe, npf, nfe, 40);
 return;
 
-dataout = pde.buildpath + "/dataout/out";
+dataout = pde.datapath + "/dataout/out";
 [AE, FE, DUDG, DUDG_DUH] = NewtonExasim(dataout, pde, npe, npf, nfe);
 [AE0, FE0, DUDG0, DUDG_DUH0] = NewtonExasim(dataout + "0", pde, npe, npf, nfe);
 [AE1, FE1, DUDG1, DUDG_DUH1] = NewtonExasim(dataout + "1", pde, npe, npf, nfe);
@@ -120,7 +124,7 @@ R1 = reshape(R1, [npf 76]);
 % [Mass, Minv, C, E, udg] = qEquationExasim(pde, mesh);
 % [Ru, B, D, fg, fg_udg, sg, sg_udg] = uEquationElemExasim(pde, mesh, nge);
 % 
-% run('/Users/ngoccuongnguyen/Dropbox (MIT)/HDGv1.0/setup.m');
+% run('/path/to/HDGv1.0/setup.m');
 % ngrid = 3;
 % mesh1   = mkmesh_square(ngrid+1,ngrid+1,pde.porder,0,1,1,1,1);
 % master = mkmaster(mesh1,2*pde.porder);

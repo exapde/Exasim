@@ -1,7 +1,18 @@
-function dmd = elementpartitionhdg(t,t2t,f,coupledinterface,nproc,metis)
+function dmd = elementpartitionhdg(t,t2t,f,coupledinterface,nproc,metis,elem2cpu)
  
 [~,ne] = size(t);
 dmd = cell(nproc,1);
+
+if nargin < 7
+    elem2cpu = [];
+else
+    elem2cpu = elem2cpu(:);
+    if ~isempty(elem2cpu) && numel(elem2cpu) ~= ne
+        error('elementpartitionhdg: elem2cpu must contain one entry per element.');
+    end
+end
+
+hasInterface = ~isempty(coupledinterface) && any(coupledinterface(:)>0);
 
 if nproc==1
     i = 1;
@@ -13,8 +24,8 @@ if nproc==1
     dmd{i}.elemsend = [];
     dmd{i}.elemrecvpts = [];    
     dmd{i}.elemsendpts = [];
-    if coupledinterface>0
-      [~, inte] = find(f == coupledinterface);
+    if hasInterface
+      [~, inte] = find(ismember(f, coupledinterface));
       inte = unique(inte);
       dmd{i}.elempart = [setdiff((1:ne)', inte); inte];
       dmd{i}.elempartpts = [ne-length(inte) length(inte) 0];
@@ -23,10 +34,12 @@ if nproc==1
     return;
 end
 
-elem2cpu = partition(t',ne,nproc,metis);
+if isempty(elem2cpu)
+    elem2cpu = partition(t',ne,nproc,metis);
+end
 
-if coupledinterface>0
-  [~, inte] = find(f == coupledinterface);
+if hasInterface
+  [~, inte] = find(ismember(f, coupledinterface));
   inte = unique(inte);
 end    
 
@@ -56,7 +69,7 @@ for i = 1:nproc
 
     dmd{i}.elempart = [setdiff(intelem,bndelem); bndelem; extelem]; % partitions of elements
     dmd{i}.elempartpts = [length(intelem)-length(bndelem) length(bndelem) length(extelem)];    
-    if coupledinterface>0
+    if hasInterface
       interface = intersect(intelem, inte);      
       part0 = union(interface, bndelem);
       part1 = setdiff(intelem,part0);
@@ -121,4 +134,3 @@ nbelem = unique(t2te(:));
 if nbelem(1) == 0
     nbelem(1) = [];
 end
-

@@ -1,3 +1,4 @@
+#include "exasim_paths.h"  // exasim_data_dir()
 /*
  * makemaster.cpp
  * 
@@ -1020,8 +1021,8 @@ inline Master initializeMaster(PDE& pde, Mesh& mesh, int rank=0)
 {    
     Master master;
     
-    std::string fn1 = make_path(pde.exasimpath, "/backend/Preprocessing/masternodes.bin");
-    std::string fn2 = make_path(pde.exasimpath, "/backend/Preprocessing/gaussnodes.bin");
+    std::string fn1 = make_path(exasim_data_dir(), "masternodes.bin");
+    std::string fn2 = make_path(exasim_data_dir(), "gaussnodes.bin");
     
     masternodes(master.xpe, master.telem, master.xpf, master.tface, master.perm, pde.porder, mesh.dim, mesh.elemtype, fn1);     
     gaussnodes(master.gpe, master.gwe, pde.pgauss, mesh.dim, mesh.elemtype, fn2); 
@@ -1264,8 +1265,18 @@ inline void buildMesh(Mesh& mesh, const PDE& pde, const Master& master)
     //print2iarray(mesh.f.data(), mesh.nfe, mesh.ne);
     //print2iarray(mesh.t.data(), mesh.nve, mesh.ne);
     
-    if (pde.coupledinterface>0) {
-        interface_elements(mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, pde.coupledinterface);
+    if (!pde.interactionSelectors.empty()) {
+        std::vector<int> selectors;
+        selectors.reserve(pde.interactionSelectors.size());
+        for (int selector : pde.interactionSelectors) selectors.push_back(selector - 1);
+        exasim::preprocessing::interface_elements_for_selectors(
+            mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, selectors);
+        std::cout << "Finished interface_elements.\n";
+    }
+    else if (pde.coupledinterface>0) {
+        // mesh.f stores zero-based boundary-expression IDs, while pde.coupledinterface
+        // follows the one-based frontend/Text2Code application convention.
+        interface_elements(mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, pde.coupledinterface - 1);
         std::cout << "Finished interface_elements.\n";
     }
          
@@ -1274,12 +1285,12 @@ inline void buildMesh(Mesh& mesh, const PDE& pde, const Master& master)
         // Programmatic level-set path (HOT.7.2). Skips tinyexpr.
         project_dgnodes_onto_curved_boundaries(
             mesh.xdg.data(), mesh.f.data(), master.perm.data(),
-            mesh.curvedBoundaries.data(), mesh.curvedBoundaryLevelSets,
+            mesh.curvedBoundaries.data(), (int)mesh.curvedBoundaries.size(), mesh.curvedBoundaryLevelSets,
             mesh.dim, master.porder, master.npe, master.npf, mesh.nfe, mesh.ne);
       } else {
         project_dgnodes_onto_curved_boundaries(
             mesh.xdg.data(), mesh.f.data(), master.perm.data(),
-            mesh.curvedBoundaries.data(), mesh.curvedBoundaryExprs,
+            mesh.curvedBoundaries.data(), (int)mesh.curvedBoundaries.size(), mesh.curvedBoundaryExprs,
             mesh.dim, master.porder, master.npe, master.npf, mesh.nfe, mesh.ne);
       }
       std::cout << "Finished project_dgnodes_onto_curved_boundaries.\n";

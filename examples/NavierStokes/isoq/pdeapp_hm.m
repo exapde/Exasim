@@ -1,15 +1,10 @@
-% Add Exasim to Matlab search path
-cdir = pwd(); ii = strfind(cdir, "Exasim");
-run(cdir(1:(ii+5)) + "/install/setpath.m");
+% Put the Exasim MATLAB frontend on the path. For an installed Exasim use
+% run('<prefix>/share/exasim/matlab/exasim_setup.m') instead.
+run(fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', 'frontends', 'Matlab', 'exasim_setup.m'));
 
 % initialize pdehm structure and mesh structure
 [pdehm,~] = initializeexasim();
-
-pdehm.buildpath = string(pwd()) + "/hm";
-if exist(pdehm.buildpath, 'dir') == 0
-    mkdir(pdehm.buildpath);
-end
-
+pdehm.modelnumber = 1;   % isolate from the main model (build .exasim/models/1, data dataout1)
 % hm_path = pde.buildpath+ "/hm";
 % if exist(hm_path,'dir') == 0
 %     mkdir(hm_path);
@@ -39,8 +34,7 @@ pde.preconditioner = 1;
 pdehm.ppdegree = 1;          % degree of polynomial preconditioner
 pdehm.RBdim = 0;
 
-%meshhm = mkmesh_isoq(pdehm.porder);
-meshhm = mkmesh_isoq2d2(pdehm.porder, 1e-3);
+meshhm = mkmesh_isoq2d3(pdehm.porder, 1e-3);
 meshhm.boundarycondition = [1;1;1;1]; 
 
 [~,cgelcon,rowent2elem,colent2elem,~] = mkcgent2dgent(meshhm.dgnodes,1e-8);
@@ -76,7 +70,7 @@ s = s/max(s(:));
 
 S0 = 0.05; gamma = 1e3;
 av = (s-S0).*(atan(gamma*(s-S0))/pi + 0.5) - atan(gamma)/pi + 0.5;    
-av = av.*tanh(5e3*dist);
+av = av.*tanh(1e2*dist);
 
 % plot solution
 figure(1); clf; scaplot(meshhm,div(:,1,:)); axis on; axis equal;

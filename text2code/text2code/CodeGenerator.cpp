@@ -86,17 +86,67 @@ void CodeGenerator::generateCode2Cpp(const std::string& filename) const {
     os << "          fname = std::string(\"HdgFextonly\");\n";
     os << "          jname = std::string(\"HdgFext\");\n";
     os << "        }\n";    
-    os << "        if (funcname == \"Sourcew\") {\n"; 
-    os << "          fname = std::string(\"HdgSourcewonly\");\n";
-    os << "          jname = std::string(\"HdgSourcew\");\n";
-    os << "        }\n";    
-    os << "        if (funcname == \"QoIboundary\") { \n";
+    // EoS and Sourcew live on the element DG nodes (npe x nc x ne layout), not the
+    // batched quadrature layout, and the backend drivers (EosDriver/SourcewDriver
+    // in backend/Discretization) call them with the legacy
+    // (..., ng, nc, ncu, nd, ncx, nco, ncw, nce, npe, ne) signature. Emit them via
+    // dgfunc2cppfiles (npe-indexed value kernels) plus the Hdg jacobian kernels.
+    os << "        if (funcname == \"EoS\") {\n";
+    os << "          ssv.dgfunc2cppfiles(f, ssv.modelpath + \"KokkosEoS\", \"KokkosEoS\", i, false);\n";
+    os << "          if (ssv.jacobianInputs[i].size() > 1) {\n";
+    os << "            // KokkosEoSdu: derivatives w.r.t. the first ncu entries of uq (u only, not q);\n";
+    os << "            // the driver passes nce = ncw*ncu. KokkosEoSdw: derivatives w.r.t. w (nce = ncw*ncw).\n";
+    os << "            std::vector<Expression> g;\n";
+    os << "            const std::vector<Expression>& uqv = ssv.jacobianInputs[i][0];\n";
+    os << "            int nuq = (ssv.szuhat < (int) uqv.size()) ? ssv.szuhat : (int) uqv.size();\n";
+    os << "            for (int n = 0; n < nuq; ++n)\n";
+    os << "              for (size_t m = 0; m < f.size(); ++m) g.push_back(f[m].diff(uqv[n]));\n";
+    os << "            ssv.dgfunc2cppfiles(g, ssv.modelpath + \"KokkosEoSdu\", \"KokkosEoSdu\", i, false);\n";
+    os << "            std::vector<Expression> h;\n";
+    os << "            const std::vector<Expression>& wv = ssv.jacobianInputs[i][1];\n";
+    os << "            for (size_t n = 0; n < wv.size(); ++n)\n";
+    os << "              for (size_t m = 0; m < f.size(); ++m) h.push_back(f[m].diff(wv[n]));\n";
+    os << "            ssv.dgfunc2cppfiles(h, ssv.modelpath + \"KokkosEoSdw\", \"KokkosEoSdw\", i, false);\n";
+    os << "            ssv.funcjac2cppfiles(f, ssv.modelpath + jname, jname, i, false);\n";
+    os << "          }\n";
+    os << "        }\n";
+    os << "        else if (funcname == \"Materialstate\") {\n";
+    os << "          std::ofstream cppfile(ssv.modelpath + \"KokkosMaterialstate.cpp\", std::ios::out | std::ios::trunc);\n";
+    os << "          cppfile << \"void KokkosMaterialstate(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg,\\n\";\n";
+    os << "          cppfile << \"                 const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc,\\n\";\n";
+    os << "          cppfile << \"                 const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nmaterialstate)\\n\";\n";
+    os << "          cppfile << \"{\\n\";\n";
+    os << "          cppfile << \"    exasim::materialstate_kernel<PdeModel>(f, xdg, udg, odg, wdg, uinf, param, time, modelnumber, ng, nc, ncu, nd, ncx, nco, ncw, nmaterialstate);\\n\";\n";
+    os << "          cppfile << \"}\\n\";\n";
+    os << "          cppfile.close();\n";
+    os << "          ssv.funcjacmaterialstate2cppfiles(f, ssv.modelpath + \"HdgMaterialstate\", \"HdgMaterialstate\", i, false);\n";
+    os << "        }\n";
+    os << "        else if (funcname == \"Sourcew\") {\n";
+    os << "          ssv.dgfunc2cppfiles(f, ssv.modelpath + \"KokkosSourcew\", \"KokkosSourcew\", i, false);\n";
+    os << "          if (ssv.jacobianInputs[i].size() > 1) {\n";
+    os << "            ssv.funcjac2cppfiles(f, ssv.modelpath + \"HdgSourcew\", \"HdgSourcew\", i, false);\n";
+    os << "            // HdgSourcewonly carries the value plus the jacobian w.r.t. w only (f, f_wdg, ...).\n";
+    os << "            ssv.funcjacsel2cppfiles(f, ssv.modelpath + \"HdgSourcewonly\", \"HdgSourcewonly\", i, 1, false);\n";
+    os << "          }\n";
+    os << "        }\n";
+    os << "        else if (funcname == \"QoIboundary\") { \n";
     os << "            ssv.func2cppfiles(f, ssv.modelpath + fname, fname + std::to_string(1), i, false);\n";
     os << "            ssv.appendUbouFbou(ssv.modelpath + fname, fname, 1);\n";
     os << "        }\n";
+    os << "        else if (funcname == \"SurfaceQuantities\") { \n";
+    os << "            ssv.func2cppfiles(f, ssv.modelpath + fname, fname + std::to_string(1), i, false);\n";
+    os << "            ssv.appendUbouFbou(ssv.modelpath + fname, fname, 0);  // one body for every ib\n";
+    os << "        }\n";
     os << "        else if (funcname == \"Fint\") { \n";
-    os << "          int szf = f.size();\n";    
-    os << "          int nbc = 1;\n";
+    if (spec.hasinteractiongraph) {
+      os << "          int szf = " << spec.nfint << ";\n";
+      os << "          if (szf <= 0 || f.empty() || (f.size() % szf) != 0) throw std::runtime_error(\"graph Fint output count is not divisible by nfint\");\n";
+      os << "          int nbc = (int)f.size()/szf;\n";
+      os << "          if (" << spec.maxinteractioncondition << " > nbc) throw std::runtime_error(\"interaction condition exceeds generated Fint columns\");\n";
+    } else {
+      os << "          int szf = f.size();\n";
+      os << "          int nbc = 1;\n";
+    }
     os << "          for (int n = 0; n < nbc; ++n) {\n";
     os << "            std::vector<Expression> g(szf);\n";        
     os << "            for (int m = 0; m < szf; ++m) {\n";
@@ -148,14 +198,27 @@ void CodeGenerator::generateCode2Cpp(const std::string& filename) const {
     os << "            }\n";
     os << "            if (n==0) {\n";
     os << "               ssv.func2cppfiles(g, ssv.modelpath + fname, fname + std::to_string(n+1), i, false);\n";
-    os << "               if (ssv.jacobianInputs[i].size() > 0) ssv.funcjac2cppfiles(g, ssv.modelpath + jname, jname + std::to_string(n+1), i, false);\n";
+    os << "               if (ssv.jacobianInputs[i].size() > 0) {\n";
+    os << "                 if (funcname == \"FbouHdg\")\n";
+    os << "                   ssv.funcjac2cppfiles(g, ssv.modelpath + jname, jname + std::to_string(n+1), i, false);\n";
+    os << "                 else\n";
+    os << "                   ssv.funcjac2cppfiles(g, ssv.modelpath + fname, fname + std::string(\"Jac\") + std::to_string(n+1), i, true);\n";
+    os << "               }\n";
     os << "            } else {\n";
     os << "               ssv.func2cppfiles(g, ssv.modelpath + fname, fname + std::to_string(n+1), i, append);\n";
-    os << "               if (ssv.jacobianInputs[i].size() > 0) ssv.funcjac2cppfiles(g, ssv.modelpath + jname, jname + std::to_string(n+1), i, append);\n";
+    os << "               if (ssv.jacobianInputs[i].size() > 0) {\n";
+    os << "                 if (funcname == \"FbouHdg\")\n";
+    os << "                   ssv.funcjac2cppfiles(g, ssv.modelpath + jname, jname + std::to_string(n+1), i, append);\n";
+    os << "                 else\n";
+    os << "                   ssv.funcjac2cppfiles(g, ssv.modelpath + fname, fname + std::string(\"Jac\") + std::to_string(n+1), i, append);\n";
+    os << "               }\n";
     os << "            }\n";
     os << "            if (n==nbc-1) {\n";
     os << "               ssv.appendUbouFbou(ssv.modelpath + fname, fname, nbc);\n";
-    os << "               if (funcname == \"FbouHdg\") ssv.appendFbouHdg(ssv.modelpath + jname, jname, nbc);\n";
+    os << "               if (funcname == \"FbouHdg\")\n";
+    os << "                 ssv.appendFbouHdg(ssv.modelpath + jname, jname, nbc);\n";
+    os << "               else if (ssv.jacobianInputs[i].size() > 0)\n";
+    os << "                 ssv.appendKokkosBoundaryJac(ssv.modelpath + fname, fname + std::string(\"Jac\"), nbc);\n";
     os << "            }\n";
     os << "          }\n";    
     os << "        } else if ((funcname == \"Initu\") || (funcname == \"Initq\") || (funcname == \"Inituq\") || (funcname == \"Initv\") || (funcname == \"Initw\")) { \n";
@@ -165,6 +228,8 @@ void CodeGenerator::generateCode2Cpp(const std::string& filename) const {
     os << "          if (funcname == \"Initw\") kname = \"Initwdg\";\n"; 
     os << "          ssv.initfunc2cppfiles(f, ssv.modelpath + \"cpu\" + kname, \"cpu\" + kname, i, false, 0);\n";
     os << "          ssv.initfunc2cppfiles(f, ssv.modelpath + \"Kokkos\" + kname, \"Kokkos\" + kname, i, false, 1);\n";
+    os << "        } else if ((funcname == \"Avfield\") || (funcname == \"Monitor\") || (funcname == \"Output\")) {\n";
+    os << "          ssv.dgfunc2cppfiles(f, ssv.modelpath + fname, fname, i, false);\n";
     os << "        } else {\n";
     os << "          ssv.func2cppfiles(f, ssv.modelpath + fname, fname, i, false);\n";
     os << "          if (ssv.jacobianInputs[i].size() > 0) ssv.funcjac2cppfiles(f, ssv.modelpath + jname, jname, i, false);\n";
@@ -636,7 +701,8 @@ void CodeGenerator::generateSymbolicScalarsVectorsHpp(const std::string& filenam
     os << "    std::vector<std::vector<std::string>> funcargssizes;\n";
     os << "    std::vector<std::string> funcnames;\n";
     os << "    std::vector<std::string> funcdecls;\n";
-    os << "    std::vector<std::string> funcjacdecls;\n\n";
+    os << "    std::vector<std::string> funcjacdecls;\n";
+    os << "    std::vector<std::string> funcdgdecls;\n\n";
     
     os << "    std::vector<std::vector<std::pair<std::string, std::vector<Expression>>>> inputvectors;\n";  
     os << "    std::vector<std::vector<std::pair<std::string, Expression>>> inputscalars;\n";  
@@ -660,11 +726,15 @@ void CodeGenerator::generateSymbolicScalarsVectorsHpp(const std::string& filenam
     os << "                         const std::vector<std::vector<Expression>>& inputs_H);\n\n";
     
     os << "    void func2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append);\n";
+    os << "    void dgfunc2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append);\n";
+    os << "    void funcjacsel2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, const int jacindex, bool append);\n";
     os << "    void funcjac2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append);\n";
+    os << "    void funcjacmaterialstate2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append);\n";
     os << "    void funcjachess2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append);\n";
     
     os << "    void initfunc2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append, int framework);\n";
     os << "    void appendUbouFbou(const std::string& filename, const std::string& funcname, int nbc);\n";
+    os << "    void appendKokkosBoundaryJac(const std::string& filename, const std::string& funcname, int nbc);\n";
     os << "    void appendFbouHdg(const std::string& filename, const std::string& funcname, int nbc);\n";
     
     os << "    void appendFextonly(const std::string& filename, const std::string& funcname, int nbc);\n";
@@ -838,7 +908,29 @@ void emitSymbolicScalarsVectors(std::ostream& os, const ParsedSpec& spec) {
       os << "\n";
     }
     os << "    };\n\n";
-    
+
+    // funcdgdecls: legacy element-DG signatures (used for EoS / Sourcew kernels that
+    // the backend drivers call with (..., ng, nc, ncu, nd, ncx, nco, ncw, nce, npe, ne)).
+    os << "    funcdgdecls = {\n";
+    for (size_t i = 0; i < spec.functions.size(); ++i) {
+      const FunctionDef& func = spec.functions[i];
+      const std::string& type = spec.datatype;
+
+      os <<"       \"";
+      for (size_t k = 0; k < func.args.size(); k++) {
+          std::string arg = func.args[k];
+          bool is_scalar = std::find(spec.scalars.begin(), spec.scalars.end(), arg) != spec.scalars.end();
+          if (k > 0) os << ", ";
+          os << "const " << type;
+          if (!is_scalar) os << "*";
+          os << " " << arg;
+      }
+      os << ", const int modelnumber, const int N, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nce, const int npe, const int ne)"<<"\"";
+      if (i < spec.functions.size() - 1) os << ", ";
+      os << "\n";
+    }
+    os << "    };\n\n";
+
     os << "    inputvectors = {\n";
     for (size_t fi = 0; fi < spec.functions.size(); ++fi) {
         const auto& func = spec.functions[fi];
@@ -1253,6 +1345,183 @@ void emitfunc2cppfiles(std::ostream& os, const ParsedSpec& spec) {
 //     os << "}\n\n";
 }
 
+// dgfunc2cppfiles: value-only kernel on the element DG node layout (npe x nc x ne),
+// using the legacy (..., ng, nc, ncu, nd, ncx, nco, ncw, nce, npe, ne) signature that
+// the backend EoS/Sourcew drivers call. Inputs x/uq/v/w are indexed
+// name[p + npe*j + npe*<stride>*e] with stride ncx/nc/nco/ncw; eta/mu are uniform.
+// The output is f[p + npe*n + npe*nce*e].
+void emitdgfunc2cppfiles(std::ostream& os, const ParsedSpec& spec) {
+
+    os << "void SymbolicScalarsVectors::dgfunc2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append) {\n";
+
+    os << "    std::ios_base::openmode mode = std::ios::out;\n";
+    os << "    if (append)\n";
+    os << "        mode |= std::ios::app;\n";
+    os << "    else\n";
+    os << "        mode |= std::ios::trunc;\n\n";
+
+    os << "    std::ofstream cppfile(filename + std::string(\".cpp\"), mode);\n";
+    os << "    cppfile << \"void \" << funcname << \"(" << spec.datatype << "* f, \";\n";
+    os << "    cppfile << funcdgdecls[functionid] << \"\\n\";\n";
+    os << "    cppfile << \"{\\n\\n\";";
+    os << "\n\n";
+
+    os << "   if (f.size() > 0) {\n";
+
+    os << "       vec_pair replacements;\n";
+    os << "       vec_basic reduced_exprs;\n";
+    os << "       func2cse(replacements, reduced_exprs, f);\n\n";
+
+    os << "       // Determine variable usage\n";
+    os << "       std::unordered_set<RCP<const Basic>, SymEngine::RCPBasicHash, SymEngine::RCPBasicKeyEq> used;\n";
+    os << "       for (const auto &expr : f) {\n";
+    os << "           auto symbols = free_symbols(*expr.get_basic());\n";
+    os << "           used.insert(symbols.begin(), symbols.end());\n";
+    os << "       }\n\n";
+
+    os << "       auto depends_on = [&](const Expression &sym) {\n";
+    os << "           return used.count(sym.get_basic()) > 0;\n";
+    os << "       };\n\n";
+
+    os << "       // element-DG strides for the batched inputs (legacy int names)\n";
+    os << "       auto dgstride = [](const std::string& name) -> std::string {\n";
+    os << "           if (name == \"x\")  return \"ncx\";\n";
+    os << "           if (name == \"uq\") return \"nc\";\n";
+    os << "           if (name == \"v\")  return \"nco\";\n";
+    os << "           if (name == \"w\")  return \"ncw\";\n";
+    os << "           return \"\";\n";
+    os << "       };\n\n";
+
+    os << "       std::vector<std::pair<std::string, std::vector<Expression>>> inputs = inputvectors[functionid];\n";
+    os << "       C99CodePrinter cpp;\n";
+
+    forloopstart(os, spec.framework);
+    os << "       cppfile << \"    int p = i%npe;\\n\";\n";
+    os << "       cppfile << \"    int e = i/npe;\\n\";\n";
+    os << "       \n";
+    os << "       // Emit symbolic variable loads\n";
+    os << "       for (const auto &[name, vec] : inputs) {\n";
+    os << "           std::string stride = dgstride(name);\n";
+    os << "           for (size_t j = 0; j < vec.size(); ++j) {\n";
+    os << "               if (depends_on(vec[j])) { \n";
+    os << "                 if ((std::find(batch.begin(), batch.end(), name) != batch.end()) && (stride.size() > 0))\n";
+    os << "                   cppfile << \"    " << spec.datatype << " \" << name << j << \" = \" << name << \"[p+npe*\" << j << \"+npe*\" << stride << \"*e];\\n\";\n";
+    os << "                 else \n";
+    os << "                   cppfile << \"    " << spec.datatype << " \" << name << j << \" = \" << name << \"[\" << j << \"];\\n\";\n";
+    os << "               }\n";
+    os << "           }\n";
+    os << "       }\n";
+    os << "       \n";
+    os << "       cppfile << \"\\n\";\n";
+    os << "       \n";
+
+    os << "       // Emit intermediate CSE substitutions\n";
+    os << "       for (size_t n = 0; n < replacements.size(); ++n) {\n";
+    os << "           std::string var_name = cpp.apply(*replacements[n].first);\n";
+    os << "           std::string rhs = cpp.apply(*replacements[n].second);\n";
+    os << "           cppfile << \"    " << spec.datatype << " \" << var_name << \" = \" << rhs << \";\\n\";\n";
+    os << "       }\n";
+    os << "       cppfile << \"\\n\";\n";
+    os << "       \n";
+
+    os << "       for (size_t n = 0; n < f.size(); ++n) {\n";
+    os << "           cppfile << \"    f[p+npe*\" << n << \"+npe*nce*e] = \" << cpp.apply(*reduced_exprs[n]) << \";\\n\";\n";
+    os << "       }\n";
+    os << "       \n";
+    forloopend(os, spec.framework);
+    os << "   }\n";
+
+    os << "    cppfile << \"}\\n\\n\";\n";
+    os << "    cppfile.close();\n";
+    os << "}\n\n";
+}
+
+// funcjacsel2cppfiles: like funcjac2cppfiles but emits the value plus the jacobian
+// w.r.t. a single selected jacobian input (jacindex into jacobianInputs[functionid]).
+// Used for HdgSourcewonly, whose legacy signature is (f, f_wdg, ...).
+void emitfuncjacsel2cppfiles(std::ostream& os, const ParsedSpec& spec) {
+
+    os << "void SymbolicScalarsVectors::funcjacsel2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, const int jacindex, bool append) {\n";
+
+    os << "    std::ios_base::openmode mode = std::ios::out;\n";
+    os << "    if (append)\n";
+    os << "        mode |= std::ios::app;\n";
+    os << "    else\n";
+    os << "        mode |= std::ios::trunc;\n\n";
+
+    os << "    std::vector<std::vector<Expression>> inputs_J;\n";
+    os << "    inputs_J.push_back(jacobianInputs[functionid][jacindex]);\n\n";
+
+    os << "    std::ofstream cppfile(filename + std::string(\".cpp\"), mode);\n";
+    os << "    cppfile << \"void \" << funcname << \"(" << spec.datatype << "* f, \";\n";
+    os << "    cppfile << \"" << spec.datatype << "* J1, \";\n";
+    os << "    cppfile << funcjacdecls[functionid] << \"\\n\";\n";
+    os << "    cppfile << \"{\\n\\n\";";
+    os << "\n\n";
+
+    os << "   if (f.size() > 0) {\n";
+    os << "       vec_pair replacements;\n";
+    os << "       vec_basic reduced_exprs_f;\n";
+    os << "       std::vector<vec_basic> reduced_exprs_J;\n";
+    os << "       funcjac2cse(replacements, reduced_exprs_f, reduced_exprs_J, f, inputs_J);\n\n";
+
+    os << "       // Determine variable usage\n";
+    os << "       std::unordered_set<RCP<const Basic>, SymEngine::RCPBasicHash, SymEngine::RCPBasicKeyEq> used;\n";
+    os << "       for (const auto &expr : f) {\n";
+    os << "           auto symbols = free_symbols(*expr.get_basic());\n";
+    os << "           used.insert(symbols.begin(), symbols.end());\n";
+    os << "       }\n\n";
+
+    os << "       auto depends_on = [&](const Expression &sym) {\n";
+    os << "           return used.count(sym.get_basic()) > 0;\n";
+    os << "       };\n\n";
+
+    os << "       std::vector<std::pair<std::string, std::vector<Expression>>> inputs = inputvectors[functionid];\n";
+    os << "       C99CodePrinter cpp;\n";
+
+    forloopstart(os, spec.framework);
+    os << "       \n";
+    os << "       // Emit symbolic variable loads\n";
+    os << "       for (const auto &[name, vec] : inputs) {\n";
+    os << "           for (size_t j = 0; j < vec.size(); ++j) {\n";
+    os << "               if (depends_on(vec[j])) { \n";
+    os << "                 if (std::find(batch.begin(), batch.end(), name) != batch.end())\n";
+    os << "                   cppfile << \"    " << spec.datatype << " \" << name << j << \" = \" << name << \"[\" << j << \"*N+i];\\n\";\n";
+    os << "                 else \n";
+    os << "                   cppfile << \"    " << spec.datatype << " \" << name << j << \" = \" << name << \"[\" << j << \"];\\n\";\n";
+    os << "               }\n";
+    os << "           }\n";
+    os << "       }\n";
+    os << "       \n";
+    os << "       cppfile << \"\\n\";\n";
+    os << "       \n";
+
+    os << "       // Emit intermediate CSE substitutions\n";
+    os << "       for (size_t n = 0; n < replacements.size(); ++n) {\n";
+    os << "           std::string var_name = cpp.apply(*replacements[n].first);\n";
+    os << "           std::string rhs = cpp.apply(*replacements[n].second);\n";
+    os << "           cppfile << \"    " << spec.datatype << " \" << var_name << \" = \" << rhs << \";\\n\";\n";
+    os << "       }\n";
+    os << "       cppfile << \"\\n\";\n";
+    os << "       \n";
+
+    os << "       for (size_t n = 0; n < reduced_exprs_f.size(); ++n) {\n";
+    os << "           cppfile << \"    f[\" << n << \" * N + i] = \" << cpp.apply(*reduced_exprs_f[n]) << \";\\n\";\n";
+    os << "       }\n\n";
+
+    os << "       for (size_t k = 0; k < reduced_exprs_J.size(); ++k) {\n";
+    os << "           for (size_t j = 0; j < reduced_exprs_J[k].size(); ++j) {\n";
+    os << "               cppfile << \"    J\" << (k+1) << \"[\" << j << \" * N + i] = \" << cpp.apply(*reduced_exprs_J[k][j]) << \";\\n\";\n";
+    os << "           }\n";
+    os << "       }\n";
+    forloopend(os, spec.framework);
+    os << "   }\n";
+
+    os << "    cppfile << \"}\\n\\n\";\n";
+    os << "    cppfile.close();\n";
+    os << "}\n\n";
+}
+
 void emitfuncjac2cppfiles(std::ostream& os, const ParsedSpec& spec) {
     os << "void SymbolicScalarsVectors::funcjac2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append) {\n";
     
@@ -1342,6 +1611,78 @@ void emitfuncjac2cppfiles(std::ostream& os, const ParsedSpec& spec) {
     forloopend(os, spec.framework);
     os << "   }\n";  // os << "    if (f.size() > 0) {\n";        
     
+    os << "    cppfile << \"}\\n\\n\";\n";
+    os << "    cppfile.close();\n";
+    os << "}\n\n";
+}
+
+void emitfuncjacmaterialstate2cppfiles(std::ostream& os, const ParsedSpec& spec) {
+    os << "void SymbolicScalarsVectors::funcjacmaterialstate2cppfiles(const std::vector<Expression> &f, const std::string filename, const std::string funcname, const int functionid, bool append) {\n";
+    os << "    std::ios_base::openmode mode = std::ios::out;\n";
+    os << "    if (append)\n";
+    os << "        mode |= std::ios::app;\n";
+    os << "    else\n";
+    os << "        mode |= std::ios::trunc;\n\n";
+    os << "    std::ofstream cppfile(filename + std::string(\".cpp\"), mode);\n";
+    os << "    cppfile << \"void \" << funcname << \"(" << spec.datatype << "* f, " << spec.datatype << "* f_udg, " << spec.datatype << "* f_wdg, \";\n";
+    os << "    cppfile << \"const " << spec.datatype << "* xdg, const " << spec.datatype << "* udg, const " << spec.datatype << "* odg, const " << spec.datatype << "* wdg, \";\n";
+    os << "    cppfile << \"const " << spec.datatype << "* uinf, const " << spec.datatype << "* param, const " << spec.datatype << " time, const int modelnumber, \";\n";
+    os << "    cppfile << \"const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nmaterialstate)\\n\";\n";
+    os << "    cppfile << \"{\\n\";\n";
+    os << "    cppfile << \"  const int N = ng;\\n\\n\";\n\n";
+    os << "    cppfile << \"  const " << spec.datatype << "* x = xdg;\\n\";\n";
+    os << "    cppfile << \"  const " << spec.datatype << "* uq = udg;\\n\";\n";
+    os << "    cppfile << \"  const " << spec.datatype << "* v = odg;\\n\";\n";
+    os << "    cppfile << \"  const " << spec.datatype << "* w = wdg;\\n\";\n";
+    os << "    cppfile << \"  const " << spec.datatype << "* mu = param;\\n\";\n";
+    os << "    cppfile << \"  const " << spec.datatype << "* eta = uinf;\\n\\n\";\n\n";
+    os << "   if (f.size() > 0) {\n";
+    os << "       vec_pair replacements;\n";
+    os << "       vec_basic reduced_exprs_f;\n";
+    os << "       std::vector<vec_basic> reduced_exprs_J;\n";
+    os << "       funcjac2cse(replacements, reduced_exprs_f, reduced_exprs_J, f, jacobianInputs[functionid]);\n\n";
+    os << "       std::unordered_set<RCP<const Basic>, SymEngine::RCPBasicHash, SymEngine::RCPBasicKeyEq> used;\n";
+    os << "       for (const auto &expr : f) {\n";
+    os << "           auto symbols = free_symbols(*expr.get_basic());\n";
+    os << "           used.insert(symbols.begin(), symbols.end());\n";
+    os << "       }\n\n";
+    os << "       auto depends_on = [&](const Expression &sym) {\n";
+    os << "           return used.count(sym.get_basic()) > 0;\n";
+    os << "       };\n\n";
+    os << "       std::vector<std::pair<std::string, std::vector<Expression>>> inputs = inputvectors[functionid];\n";
+    os << "       C99CodePrinter cpp;\n";
+    forloopstart(os, spec.framework);
+    os << "       for (const auto &[name, vec] : inputs) {\n";
+    os << "           for (size_t j = 0; j < vec.size(); ++j) {\n";
+    os << "               if (depends_on(vec[j])) {\n";
+    os << "                 if (std::find(batch.begin(), batch.end(), name) != batch.end())\n";
+    os << "                   cppfile << \"    " << spec.datatype << " \" << name << j << \" = \" << name << \"[\" << j << \"*N+i];\\n\";\n";
+    os << "                 else\n";
+    os << "                   cppfile << \"    " << spec.datatype << " \" << name << j << \" = \" << name << \"[\" << j << \"];\\n\";\n";
+    os << "               }\n";
+    os << "           }\n";
+    os << "       }\n\n";
+    os << "       for (size_t n = 0; n < replacements.size(); ++n) {\n";
+    os << "           std::string var_name = cpp.apply(*replacements[n].first);\n";
+    os << "           std::string rhs = cpp.apply(*replacements[n].second);\n";
+    os << "           cppfile << \"    " << spec.datatype << " \" << var_name << \" = \" << rhs << \";\\n\";\n";
+    os << "       }\n";
+    os << "       cppfile << \"\\n\";\n\n";
+    os << "       for (size_t n = 0; n < reduced_exprs_f.size(); ++n) {\n";
+    os << "           cppfile << \"    f[\" << n << \" * N + i] = \" << cpp.apply(*reduced_exprs_f[n]) << \";\\n\";\n";
+    os << "       }\n\n";
+    os << "       if (reduced_exprs_J.size() > 0) {\n";
+    os << "           for (size_t j = 0; j < reduced_exprs_J[0].size(); ++j) {\n";
+    os << "               cppfile << \"    f_udg[\" << j << \" * N + i] = \" << cpp.apply(*reduced_exprs_J[0][j]) << \";\\n\";\n";
+    os << "           }\n";
+    os << "       }\n";
+    os << "       if (reduced_exprs_J.size() > 1) {\n";
+    os << "           for (size_t j = 0; j < reduced_exprs_J[1].size(); ++j) {\n";
+    os << "               cppfile << \"    f_wdg[\" << j << \" * N + i] = \" << cpp.apply(*reduced_exprs_J[1][j]) << \";\\n\";\n";
+    os << "           }\n";
+    os << "       }\n";
+    forloopend(os, spec.framework);
+    os << "   }\n";
     os << "    cppfile << \"}\\n\\n\";\n";
     os << "    cppfile.close();\n";
     os << "}\n\n";
@@ -1592,6 +1933,11 @@ void emitUbouFbou(std::ostream& os) {
     os << "        tmp << \"           const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd,\\n\";\n";
     os << "        tmp << \"           const int ncx, const int nco, const int ncw) {\\n\";\n\n";
 
+    os << "    // nbc <= 0: a single body evaluated for every ib (e.g. SurfaceQuantities).\n";
+    os << "    if (nbc <= 0) {\n";
+    os << "        tmp << \"    \" << funcname << 1 << \"(f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, modelnumber,\\n\";\n";
+    os << "        tmp << \"                        ng, nc, ncu, nd, ncx, nco, ncw, nc, ncu, nd);\\n\";\n";
+    os << "    }\n";
     os << "    for (int k = 1; k <= nbc; ++k) {\n";
     os << "        if (k == 1)\n";
     os << "            tmp << \"    if (ib == 1 )\\n\";\n";
@@ -1629,6 +1975,28 @@ void emitFbouHdg(std::ostream& os) {
     os << "    tmp << \"}\\n\";\n\n";
     
     os << "    std::ofstream cppfile(filename + \".cpp\", std::ios::out | std::ios::app);\n";    
+    os << "    cppfile << tmp.str();\n";
+    os << "    cppfile.close();\n";
+    os << "}\n";
+}
+
+void emitKokkosBoundaryJac(std::ostream& os) {
+    os << "void SymbolicScalarsVectors::appendKokkosBoundaryJac(const std::string& filename, const std::string& funcname, int nbc) {\n";
+    os << "    std::ostringstream tmp;\n\n";
+    os << "    tmp << \"void \" << funcname << \"(dstype* f, dstype* f_udg, dstype* f_wdg, dstype* f_uhg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uhg,\\n\";\n";
+    os << "        tmp << \"           const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time,\\n\";\n";
+    os << "        tmp << \"           const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd,\\n\";\n";
+    os << "        tmp << \"           const int ncx, const int nco, const int ncw) {\\n\";\n\n";
+    os << "    for (int k = 1; k <= nbc; ++k) {\n";
+    os << "        if (k == 1)\n";
+    os << "            tmp << \"    if (ib == 1 )\\n\";\n";
+    os << "        else\n";
+    os << "            tmp << \"    else if (ib == \" << k << \" )\\n\";\n";
+    os << "        tmp << \"        \" << funcname << k << \"(f, f_udg, f_wdg, f_uhg, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, modelnumber,\\n\";\n";
+    os << "        tmp << \"                        ng, nc, ncu, nd, ncx, nco, ncw, nc, ncu, nd);\\n\";\n";
+    os << "    }\n\n";
+    os << "    tmp << \"}\\n\";\n\n";
+    os << "    std::ofstream cppfile(filename + \".cpp\", std::ios::out | std::ios::app);\n";
     os << "    cppfile << tmp.str();\n";
     os << "    cppfile.close();\n";
     os << "}\n";
@@ -1787,7 +2155,11 @@ void emitEmitPointwiseValuePerIb(std::ostream& os) {
     os << "    os << \"    KOKKOS_INLINE_FUNCTION static\\n\";\n";
     os << "    os << \"    void \" << method_name << \"(\" << cpp_signature << \") {\\n\";\n\n";
 
-    os << "    int nbc = (szuhat > 0) ? (int)f.size() / szuhat : 0;\n";
+    os << "    // szuhat <= 0: one block evaluated for every ib (no dispatch), e.g. SurfaceQuantities,\n";
+    os << "    // whose outputs are not split per boundary condition.\n";
+    os << "    const bool all_ib = (szuhat <= 0);\n";
+    os << "    const int blk = all_ib ? (int)f.size() : szuhat;\n";
+    os << "    int nbc = all_ib ? (f.empty() ? 0 : 1) : (int)f.size() / szuhat;\n";
     os << "    if (nbc == 0) {\n";
     os << "        os << \"    }\\n\\n\";\n";
     os << "        return;\n";
@@ -1809,11 +2181,14 @@ void emitEmitPointwiseValuePerIb(std::ostream& os) {
     os << "    };\n\n";
 
     os << "    for (int n = 0; n < nbc; ++n) {\n";
-    os << "        std::vector<Expression> g(szuhat);\n";
-    os << "        for (int m = 0; m < szuhat; ++m) g[m] = f[m + n * szuhat];\n\n";
+    os << "        std::vector<Expression> g(blk);\n";
+    os << "        for (int m = 0; m < blk; ++m) g[m] = f[m + n * blk];\n\n";
 
-    os << "        os << \"        \" << ((n == 0) ? \"if\" : \"else if\")\n";
-    os << "           << \" (ib == \" << (n + 1) << \") {\\n\";\n\n";
+    os << "        if (all_ib)\n";
+    os << "            os << \"        {\\n\";\n";
+    os << "        else\n";
+    os << "            os << \"        \" << ((n == 0) ? \"if\" : \"else if\")\n";
+    os << "               << \" (ib == \" << (n + 1) << \") {\\n\";\n\n";
 
     os << "        vec_pair replacements;\n";
     os << "        vec_basic reduced_exprs;\n";
@@ -1896,6 +2271,8 @@ void emitGenerateModelHeader(std::ostream& os, const ParsedSpec& spec) {
     int ncw    = get_size("w");
     int nco    = get_size("v");
     int nparam = get_size("mu");
+    int ntau   = get_size("tau");
+    int nuext  = get_size("uext");   // injected neighbour trace width (Fext); 0 if no coupling
 
     os << "void SymbolicScalarsVectors::generateModelHeader(const std::string& filename) {\n";
     os << "    std::ofstream hfile(filename, std::ios::out | std::ios::trunc);\n\n";
@@ -1916,7 +2293,58 @@ void emitGenerateModelHeader(std::ostream& os, const ParsedSpec& spec) {
     os << "    hfile << \"    static constexpr int ncw    = " << ncw    << ";\\n\";\n";
     os << "    hfile << \"    static constexpr int nco    = " << nco    << ";\\n\";\n";
     os << "    hfile << \"    static constexpr int nparam = " << nparam << ";\\n\";\n";
+    os << "    hfile << \"    static constexpr int ntau   = " << ntau   << ";\\n\";\n";
+    // vis / QoI output sizes derived from parsed function specs
+    auto func_size = [&](const std::string& name) -> int {
+        for (const auto& f : spec.functions)
+            if (f.name == name) return f.outputsize;
+        return 0;
+    };
+    int nsca_   = func_size("VisScalars");
+    int nvec_   = nd ? func_size("VisVectors") / nd : 0;
+    int nten_   = (nd*nd) ? func_size("VisTensors") / (nd*nd) : 0;
+    int nsurf_  = func_size("QoIboundary");
+    int nsurfq_ = func_size("SurfaceQuantities");
+    int nvqoi_  = func_size("QoIvolume");
+    int nmaterialstate_ = func_size("Materialstate");
+    os << "    hfile << \"    static constexpr int nsca   = " << nsca_   << ";\\n\";\n";
+    os << "    hfile << \"    static constexpr int nvec   = " << nvec_   << ";\\n\";\n";
+    os << "    hfile << \"    static constexpr int nten   = " << nten_   << ";\\n\";\n";
+    os << "    hfile << \"    static constexpr int nsurf  = " << nsurf_  << ";\\n\";\n";
+    os << "    hfile << \"    static constexpr int nsurfq = " << nsurfq_ << ";\\n\";\n";
+    os << "    hfile << \"    static constexpr int nvqoi  = " << nvqoi_  << ";\\n\";\n";
+    os << "    hfile << \"    static constexpr int nmaterialstate = " << nmaterialstate_ << ";\\n\";\n";
     os << "    hfile << \"    static constexpr int Nq = ncu * (1 + nd);\\n\\n\";\n";
+
+    // ----- Multi-domain HDG interface coupling constants (Fint / Fext) -----
+    // Emit `has_external_coupling = true` plus the interface-residual widths
+    // ONLY when this PDE defines Fint/Fext. A single-domain model (no Fint/Fext)
+    // emits nothing here, so it inherits `has_external_coupling = false` and the
+    // zero-fill fint/fext defaults from ModelDefaults -> byte-identical build.
+    // `nfint`/`nfext` are the Fint/Fext output_size (may differ from ncu, e.g.
+    // pdemodel2's 2-component Fint with ncu==1); `ncuext` is the declared uext
+    // width. These `static constexpr` members shadow the ModelConstants defaults
+    // and are read through the nfint_v/nfext_v/ncuext_v traits by the kernels.
+    os << "    {\n";
+    os << "        int nfint_sz = -1, nfext_sz = -1;\n";
+    os << "        { auto it = std::find(funcnames.begin(), funcnames.end(), std::string(\"Fint\"));\n";
+    os << "          if (it != funcnames.end()) { int idx = it - funcnames.begin();\n";
+    os << "            if (outputfunctions[idx]) nfint_sz = (int)evaluateSymbolicFunctions(idx).size(); } }\n";
+    os << "        { auto it = std::find(funcnames.begin(), funcnames.end(), std::string(\"Fext\"));\n";
+    os << "          if (it != funcnames.end()) { int idx = it - funcnames.begin();\n";
+    os << "            if (outputfunctions[idx]) nfext_sz = (int)evaluateSymbolicFunctions(idx).size(); } }\n";
+    os << "        if (nfint_sz >= 0 || nfext_sz >= 0) {\n";
+    os << "            hfile << \"    static constexpr bool has_external_coupling = true;\\n\";\n";
+    if (spec.hasinteractiongraph)
+        os << "            if (nfint_sz >= 0) hfile << \"    static constexpr int nfint  = " << spec.nfint << ";\\n\";\n";
+    else
+        os << "            if (nfint_sz >= 0) hfile << \"    static constexpr int nfint  = \" << nfint_sz << \";\\n\";\n";
+    os << "            if (nfext_sz >= 0) hfile << \"    static constexpr int nfext  = \" << nfext_sz << \";\\n\";\n";
+    if (nuext > 0)
+        os << "            hfile << \"    static constexpr int ncuext = " << nuext << ";\\n\";\n";
+    os << "            hfile << \"\\n\";\n";
+    os << "        }\n";
+    os << "    }\n\n";
 
     // Volume value-only methods. Iterate over `outputfunctions` and
     // emit the matching pointwise method body for each that is
@@ -1932,7 +2360,9 @@ void emitGenerateModelHeader(std::ostream& os, const ParsedSpec& spec) {
     os << "        volume_methods = {\n";
     os << "        {\"Flux\",       \"flux\",        \"dstype f[], const dstype x[], const dstype uq[], const dstype v[], const dstype w[], const dstype mu[], const dstype uinf[], dstype t\"},\n";
     os << "        {\"Source\",     \"source\",      \"dstype f[], const dstype x[], const dstype uq[], const dstype v[], const dstype w[], const dstype mu[], const dstype uinf[], dstype t\"},\n";
+    os << "        {\"Materialstate\", \"materialstate\", \"dstype f[], const dstype x[], const dstype uq[], const dstype v[], const dstype w[], const dstype mu[], const dstype uinf[], dstype t\"},\n";
     os << "        {\"Tdfunc\",     \"tdfunc\",      \"dstype f[], const dstype x[], const dstype uq[], const dstype v[], const dstype w[], const dstype mu[], const dstype uinf[], dstype t\"},\n";
+    os << "        {\"Avfield\",    \"avfield\",     \"dstype f[], const dstype x[], const dstype uq[], const dstype v[], const dstype w[], const dstype mu[], const dstype uinf[], dstype t\"},\n";
     os << "        {\"VisScalars\", \"vis_scalars\", \"dstype f[], const dstype x[], const dstype uq[], const dstype v[], const dstype w[], const dstype mu[], const dstype uinf[], dstype t\"},\n";
     os << "        {\"VisVectors\", \"vis_vectors\", \"dstype f[], const dstype x[], const dstype uq[], const dstype v[], const dstype w[], const dstype mu[], const dstype uinf[], dstype t\"},\n";
     os << "        {\"QoIvolume\",  \"qoi_volume\",  \"dstype f[], const dstype x[], const dstype uq[], const dstype v[], const dstype w[], const dstype mu[], const dstype uinf[], dstype t\"},\n";
@@ -1973,6 +2403,7 @@ void emitGenerateModelHeader(std::ostream& os, const ParsedSpec& spec) {
     os << "        {\"Ubou\",        \"ubou\"},\n";
     os << "        {\"FbouHdg\",     \"fbou_hdg\"},\n";
     os << "        {\"QoIboundary\", \"qoi_boundary\"},\n";
+    os << "        {\"SurfaceQuantities\", \"surface_quantities\"},\n";
     os << "    };\n";
     os << "    const std::string boundary_sig =\n";
     os << "        \"dstype f[], int ib, const dstype x[], const dstype uq[], const dstype v[],\"\n";
@@ -1984,7 +2415,9 @@ void emitGenerateModelHeader(std::ostream& os, const ParsedSpec& spec) {
     os << "        int idx = it - funcnames.begin();\n";
     os << "        if (!outputfunctions[idx]) continue;\n";
     os << "        std::vector<Expression> f = evaluateSymbolicFunctions(idx);\n";
-    os << "        emit_pointwise_value_per_ib(hfile, method_name, boundary_sig, f, idx, szuhat);\n";
+    os << "        // SurfaceQuantities: one expression set for every ib (outputs are not per-bc).\n";
+    os << "        emit_pointwise_value_per_ib(hfile, method_name, boundary_sig, f, idx,\n";
+    os << "                                    funcname == \"SurfaceQuantities\" ? 0 : szuhat);\n";
     os << "    }\n\n";
 
     // Jacobians (HDG path) — flux_jac_uq/_w, source_jac_uq/_w,
@@ -2069,6 +2502,115 @@ void emitGenerateModelHeader(std::ostream& os, const ParsedSpec& spec) {
     os << "        }\n";
     os << "    }\n\n";
 
+    os << "    // Fbou/Ubou Jacobians: per-ib dispatch, three Jacs (uq, w, uh).\n";
+    os << "    static const std::vector<std::tuple<std::string, std::string, std::vector<std::string>>>\n";
+    os << "        boundary_jac_methods = {\n";
+    os << "        {\"Fbou\", \"fbou\", {\"fbou_jac_uq\", \"fbou_jac_w\", \"fbou_jac_uh\"}},\n";
+    os << "        {\"Ubou\", \"ubou\", {\"ubou_jac_uq\", \"ubou_jac_w\", \"ubou_jac_uh\"}},\n";
+    os << "    };\n";
+    os << "    for (const auto& [funcname, value_name, jac_names] : boundary_jac_methods) {\n";
+    os << "        auto it = std::find(funcnames.begin(), funcnames.end(), funcname);\n";
+    os << "        if (it == funcnames.end()) continue;\n";
+    os << "        int idx = it - funcnames.begin();\n";
+    os << "        if (!outputfunctions[idx]) continue;\n";
+    os << "        std::vector<Expression> f = evaluateSymbolicFunctions(idx);\n";
+    os << "        int nbc = (szuhat > 0) ? (int)f.size() / szuhat : 0;\n";
+    os << "        const auto& jac_inputs = jacobianInputs[idx];\n";
+    os << "        for (size_t k = 0; k < jac_inputs.size() && k < jac_names.size(); ++k) {\n";
+    os << "            if (jac_inputs[k].empty()) continue;\n";
+    os << "            int jblock = szuhat * (int)jac_inputs[k].size();\n";
+    os << "            std::vector<Expression> jac_all;\n";
+    os << "            jac_all.reserve(jblock * nbc);\n";
+    os << "            for (int n = 0; n < nbc; ++n) {\n";
+    os << "                std::vector<Expression> g(szuhat);\n";
+    os << "                for (int m = 0; m < szuhat; ++m) g[m] = f[m + n * szuhat];\n";
+    os << "                std::vector<Expression> j_n = diff_to_exprs(g, jac_inputs[k]);\n";
+    os << "                for (auto& e : j_n) jac_all.push_back(e);\n";
+    os << "            }\n";
+    os << "            emit_pointwise_value_per_ib(hfile, jac_names[k],\n";
+    os << "                boundary_sig, jac_all, idx, jblock);\n";
+    os << "        }\n";
+    os << "    }\n\n";
+
+    // ----- Multi-domain HDG interface coupling methods (Fint / Fext) -----
+    // Mirror the libpdemodel ABI HdgFint/HdgFext (see tests/coupling-models/
+    // reference/*). The legacy per-kernel emitter treats Fint/Fext as a SINGLE
+    // interface block (nbc==1, see the `funcname == "Fint"/"Fext"` arms above),
+    // so here the whole Fint/Fext output is one PLAIN pointwise method (no per-ib
+    // `if (ib==1)` slicing). The concrete `fint`/`fext` methods ignore `ib` and
+    // always evaluate, exactly like the hand-written coupled models in
+    // tests/coupling-models/compare_fint_fext.cpp.
+    //
+    // Jacobian SoA layout is TRACE/INPUT-index-outer to match the ABI byte
+    // layout: `diff_to_exprs(f, input)` yields `J[j*nf + o] = d f[o]/d in[j]`
+    // (j outer over the input, o inner over the nf outputs), which is exactly
+    // what fint_kernel<M>/fext_kernel<M> scatter linearly. jacobianInputs order
+    // is (uq, w, uhat); the w slot is skipped when empty (ncw==0).
+    //
+    // `fint` shares boundary_sig; `fext` inserts `const dstype uext[]` between
+    // n[] and tau[], matching M::fext in <exasim/model.hpp> and the ABI HdgFext.
+    os << "    const std::string fext_sig =\n";
+    os << "        \"dstype f[], int ib, const dstype x[], const dstype uq[], const dstype v[],\"\n";
+    os << "        \" const dstype w[], const dstype uh[], const dstype n[], const dstype uext[],\"\n";
+    os << "        \" const dstype tau[], const dstype mu[], const dstype uinf[], dstype t\";\n";
+    os << "    {\n";
+    os << "        auto it = std::find(funcnames.begin(), funcnames.end(), std::string(\"Fint\"));\n";
+    os << "        if (it != funcnames.end()) {\n";
+    os << "            int idx = it - funcnames.begin();\n";
+    os << "            if (outputfunctions[idx]) {\n";
+    os << "                std::vector<Expression> f = evaluateSymbolicFunctions(idx);\n";
+    if (spec.hasinteractiongraph) {
+        os << "                const int fint_block = " << spec.nfint << ";\n";
+        os << "                if (fint_block <= 0 || f.empty() || (f.size() % fint_block) != 0) throw std::runtime_error(\"graph Fint output count is not divisible by nfint\");\n";
+        os << "                const int fint_nbc = (int)f.size() / fint_block;\n";
+        os << "                if (" << spec.maxinteractioncondition << " > fint_nbc) throw std::runtime_error(\"interaction condition exceeds generated Fint columns\");\n";
+        os << "                emit_pointwise_value_per_ib(hfile, \"fint\", boundary_sig, f, idx, fint_block);\n";
+    } else {
+        os << "                emit_pointwise_value(hfile, \"fint\", boundary_sig, f, idx);\n";
+    }
+    os << "                const auto& jac_inputs = jacobianInputs[idx];\n";
+    os << "                static const std::vector<std::string> fint_jac_names = {\n";
+    os << "                    \"fint_jac_uq\", \"fint_jac_w\", \"fint_jac_uh\"};\n";
+    os << "                for (size_t k = 0; k < jac_inputs.size() && k < fint_jac_names.size(); ++k) {\n";
+    os << "                    if (jac_inputs[k].empty()) continue;\n";
+    if (spec.hasinteractiongraph) {
+        os << "                    const int jac_block = fint_block * (int)jac_inputs[k].size();\n";
+        os << "                    std::vector<Expression> jac; jac.reserve(jac_block * fint_nbc);\n";
+        os << "                    for (int n = 0; n < fint_nbc; ++n) {\n";
+        os << "                        std::vector<Expression> g(fint_block);\n";
+        os << "                        for (int m = 0; m < fint_block; ++m) g[m] = f[m + n*fint_block];\n";
+        os << "                        std::vector<Expression> block = diff_to_exprs(g, jac_inputs[k]);\n";
+        os << "                        jac.insert(jac.end(), block.begin(), block.end());\n";
+        os << "                    }\n";
+        os << "                    emit_pointwise_value_per_ib(hfile, fint_jac_names[k], boundary_sig, jac, idx, jac_block);\n";
+    } else {
+        os << "                    std::vector<Expression> jac = diff_to_exprs(f, jac_inputs[k]);\n";
+        os << "                    emit_pointwise_value(hfile, fint_jac_names[k], boundary_sig, jac, idx);\n";
+    }
+    os << "                }\n";
+    os << "            }\n";
+    os << "        }\n";
+    os << "    }\n\n";
+
+    os << "    {\n";
+    os << "        auto it = std::find(funcnames.begin(), funcnames.end(), std::string(\"Fext\"));\n";
+    os << "        if (it != funcnames.end()) {\n";
+    os << "            int idx = it - funcnames.begin();\n";
+    os << "            if (outputfunctions[idx]) {\n";
+    os << "                std::vector<Expression> f = evaluateSymbolicFunctions(idx);\n";
+    os << "                emit_pointwise_value(hfile, \"fext\", fext_sig, f, idx);\n";
+    os << "                const auto& jac_inputs = jacobianInputs[idx];\n";
+    os << "                static const std::vector<std::string> fext_jac_names = {\n";
+    os << "                    \"fext_jac_uq\", \"fext_jac_w\", \"fext_jac_uh\"};\n";
+    os << "                for (size_t k = 0; k < jac_inputs.size() && k < fext_jac_names.size(); ++k) {\n";
+    os << "                    if (jac_inputs[k].empty()) continue;\n";
+    os << "                    std::vector<Expression> jac = diff_to_exprs(f, jac_inputs[k]);\n";
+    os << "                    emit_pointwise_value(hfile, fext_jac_names[k], fext_sig, jac, idx);\n";
+    os << "                }\n";
+    os << "            }\n";
+    os << "        }\n";
+    os << "    }\n\n";
+
     os << "    hfile << \"};\\n\";\n";
     os << "    hfile.close();\n";
     os << "}\n\n";
@@ -2089,16 +2631,24 @@ void CodeGenerator::generateSymbolicScalarsVectorsCpp(const std::string& filenam
     
     emitfuncjachess2cse(os);    
        
-    emitfunc2cppfiles(os, spec);    
-    
-    emitfuncjac2cppfiles(os, spec);       
+    emitfunc2cppfiles(os, spec);
+
+    emitdgfunc2cppfiles(os, spec);
+
+    emitfuncjacsel2cppfiles(os, spec);
+
+    emitfuncjac2cppfiles(os, spec);
+
+    emitfuncjacmaterialstate2cppfiles(os, spec);
     
     emitfuncjachess2cppfiles(os, spec);
     
     emitinitfunc2cppfiles(os, spec);    
     
     emitUbouFbou(os);
-    
+
+    emitKokkosBoundaryJac(os);
+
     emitFbouHdg(os);
 
     emitFextonly(os);
@@ -2140,6 +2690,32 @@ void CodeGenerator::generateEmptySourcewCpp(std::string modelpath) const {
     os2 << "{\n";
     os2 << "}\n";
     os2.close();       
+}
+
+void CodeGenerator::generateEmptyMaterialstateCpp(std::string modelpath) const {
+    std::ofstream os(make_path(modelpath,  "KokkosMaterialstate.cpp"));
+    os << "void KokkosMaterialstate(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg,\n";
+    os << "                 const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc,\n";
+    os << "                 const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nmaterialstate)\n";
+    os << "{\n";
+    os << "    (void)f; (void)xdg; (void)udg; (void)odg; (void)wdg; (void)uinf;\n";
+    os << "    (void)param; (void)time; (void)modelnumber; (void)ng; (void)nc;\n";
+    os << "    (void)ncu; (void)nd; (void)ncx; (void)nco; (void)ncw; (void)nmaterialstate;\n";
+    os << "}\n";
+    os.close();
+}
+
+void CodeGenerator::generateEmptyHdgMaterialstateCpp(std::string modelpath) const {
+    std::ofstream os(make_path(modelpath,  "HdgMaterialstate.cpp"));
+    os << "void HdgMaterialstate(dstype* f, dstype* f_udg, dstype* f_wdg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg,\n";
+    os << "                 const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc,\n";
+    os << "                 const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nmaterialstate)\n";
+    os << "{\n";
+    os << "    (void)f; (void)f_udg; (void)f_wdg; (void)xdg; (void)udg; (void)odg; (void)wdg; (void)uinf;\n";
+    os << "    (void)param; (void)time; (void)modelnumber; (void)ng; (void)nc;\n";
+    os << "    (void)ncu; (void)nd; (void)ncx; (void)nco; (void)ncw; (void)nmaterialstate;\n";
+    os << "}\n";
+    os.close();
 }
 
 void CodeGenerator::generateEmptyOutputCpp(std::string modelpath) const {  
@@ -2429,6 +3005,17 @@ void CodeGenerator::generateEmptyQoIboundaryCpp(std::string modelpath) const {
     os.close();          
 }
 
+void CodeGenerator::generateEmptySurfaceQuantitiesCpp(std::string modelpath) const {    
+    std::ofstream os(make_path(modelpath,  "KokkosSurfaceQuantities.cpp"));
+    os << "void KokkosSurfaceQuantities(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg,\n";
+    os << "             const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time,\n";
+    os << "             const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd, const int ncx,\n";
+    os << "             const int nco, const int ncw)\n";
+    os << "{\n";
+    os << "}\n";
+    os.close();          
+}
+
 void CodeGenerator::generateLibPDEModelHpp(std::string modelpath) const {  
     std::ofstream os(make_path(modelpath, "libpdemodel.hpp"));
 
@@ -2440,6 +3027,7 @@ void CodeGenerator::generateLibPDEModelHpp(std::string modelpath) const {
     os << "void KokkosEoSdu(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nce, const int npe, const int ne);\n";
     os << "void KokkosEoSdw(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nce, const int npe, const int ne);\n";
     os << "void KokkosFbou(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
+    os << "void KokkosFbouJac(dstype* f, dstype* f_udg, dstype* f_wdg, dstype* f_uhg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void KokkosFhat(dstype* f, const dstype* xdg, const dstype* udg1, const dstype* udg2,  const dstype* odg1, const dstype* odg2,  const dstype* wdg1, const dstype* wdg2,  const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void KokkosInitodg(dstype* f, const dstype* xdg, const dstype* uinf, const dstype* param, const int modelnumber, const int ng, const int ncx, const int nce, const int npe, const int ne);\n";
     os << "void KokkosInitq(dstype* f, const dstype* xdg, const dstype* uinf, const dstype* param, const int modelnumber, const int ng, const int ncx, const int nce, const int npe, const int ne);\n";
@@ -2449,10 +3037,12 @@ void CodeGenerator::generateLibPDEModelHpp(std::string modelpath) const {
     os << "void KokkosMonitor(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nce, const int npe, const int ne);\n";
     os << "void KokkosOutput(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nce, const int npe, const int ne);\n";
     os << "void KokkosSource(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
+    os << "void KokkosMaterialstate(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nmaterialstate);\n";
     os << "void KokkosSourcew(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nce, const int npe, const int ne);\n";
     os << "void KokkosStab(dstype* f, const dstype* xdg, const dstype* udg1, const dstype* udg2,  const dstype* odg1, const dstype* odg2,  const dstype* wdg1, const dstype* wdg2,  const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void KokkosTdfunc(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void KokkosUbou(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
+    os << "void KokkosUbouJac(dstype* f, dstype* f_udg, dstype* f_wdg, dstype* f_uhg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void KokkosUhat(dstype* f, const dstype* xdg, const dstype* udg1, const dstype* udg2,  const dstype* odg1, const dstype* odg2,  const dstype* wdg1, const dstype* wdg2,  const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
 
     // CPU initialization routines
@@ -2472,6 +3062,7 @@ void CodeGenerator::generateLibPDEModelHpp(std::string modelpath) const {
     os << "void HdgFextonly(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uhg, const dstype* nlg, const dstype* uext, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";  
     os << "void HdgFlux(dstype* f, dstype* f_udg, dstype* f_wdg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void HdgSource(dstype* f, dstype* f_udg, dstype* f_wdg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
+    os << "void HdgMaterialstate(dstype* f, dstype* f_udg, dstype* f_wdg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw, const int nmaterialstate);\n";
     os << "void HdgSourcew(dstype* f, dstype* f_udg, dstype* f_wdg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void HdgSourcewonly(dstype* f, dstype* f_wdg, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
 
@@ -2480,6 +3071,7 @@ void CodeGenerator::generateLibPDEModelHpp(std::string modelpath) const {
     os << "void KokkosVisTensors(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void KokkosQoIvolume(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
     os << "void KokkosQoIboundary(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
+    os << "void KokkosSurfaceQuantities(dstype* f, const dstype* xdg, const dstype* udg, const dstype* odg, const dstype* wdg, const dstype* uhg, const dstype* nlg, const dstype* tau, const dstype* uinf, const dstype* param, const dstype time, const int modelnumber, const int ib, const int ng, const int nc, const int ncu, const int nd, const int ncx, const int nco, const int ncw);\n";
 
     os.close(); 
 }
@@ -2497,6 +3089,8 @@ void CodeGenerator::generateLibPDEModelCpp(std::string modelpath) const {
     os << "#endif\n\n";
         
     os << "using namespace std;\n\n";
+    os << "#include <exasim/kernels/materialstate.hpp>\n";
+    os << "#include \"my_model.hpp\"\n\n";
     
     os << "#include \"KokkosFlux.cpp\"\n";
     os << "#include \"KokkosFhat.cpp\"\n";
@@ -2505,6 +3099,7 @@ void CodeGenerator::generateLibPDEModelCpp(std::string modelpath) const {
     os << "#include \"KokkosUhat.cpp\"\n";
     os << "#include \"KokkosStab.cpp\"\n";
     os << "#include \"KokkosSource.cpp\"\n";
+    os << "#include \"KokkosMaterialstate.cpp\"\n";
     os << "#include \"KokkosSourcew.cpp\"\n";
     os << "#include \"KokkosOutput.cpp\"\n";
     os << "#include \"KokkosMonitor.cpp\"\n";
@@ -2533,6 +3128,7 @@ void CodeGenerator::generateLibPDEModelCpp(std::string modelpath) const {
     os << "#include \"HdgFext.cpp\"\n";
     os << "#include \"HdgFextonly.cpp\"\n";  
     os << "#include \"HdgSource.cpp\"\n";
+    os << "#include \"HdgMaterialstate.cpp\"\n";
     os << "#include \"HdgSourcew.cpp\"\n";
     os << "#include \"HdgSourcewonly.cpp\"\n";
     os << "#include \"HdgEoS.cpp\"\n";
@@ -2542,6 +3138,45 @@ void CodeGenerator::generateLibPDEModelCpp(std::string modelpath) const {
     os << "#include \"KokkosVisTensors.cpp\"\n";
     os << "#include \"KokkosQoIvolume.cpp\"\n";
     os << "#include \"KokkosQoIboundary.cpp\"\n";
+    os << "#include \"KokkosSurfaceQuantities.cpp\"\n";
 
     os.close(); 
+}
+
+void CodeGenerator::generateModelSizesHpp(const std::string& modelpath) const {
+    auto get_size = [&](const std::string& name) -> int {
+        auto it = spec.vectors.find(name);
+        return it == spec.vectors.end() ? 0 : it->second;
+    };
+    auto func_size = [&](const std::string& name) -> int {
+        for (const auto& f : spec.functions)
+            if (f.name == name) return f.outputsize;
+        return 0;
+    };
+    int nd     = get_size("x");
+    int ncu    = get_size("uhat");
+    int nco    = get_size("v");
+    int ncw    = get_size("w");
+    int nsca   = func_size("VisScalars");
+    int nvec   = nd ? func_size("VisVectors") / nd : 0;
+    int nten   = (nd*nd) ? func_size("VisTensors") / (nd*nd) : 0;
+    int nsurf  = func_size("QoIboundary");
+    int nsurfq = func_size("SurfaceQuantities");
+    int nvqoi  = func_size("QoIvolume");
+    int nmaterialstate = func_size("Materialstate");
+
+    std::ofstream os(make_path(modelpath, "model_sizes.hpp"));
+    os << "// Auto-generated by text2code. Do not edit by hand.\n";
+    // no #pragma once: GCC 14 deduplicates by content hash across paths
+    os << "static constexpr int ncu   = " << ncu << ";\n";
+    os << "static constexpr int nco   = " << nco << ";\n";
+    os << "static constexpr int ncw   = " << ncw << ";\n";
+    os << "static constexpr int nsca  = " << nsca << ";\n";
+    os << "static constexpr int nvec  = " << nvec << ";\n";
+    os << "static constexpr int nten  = " << nten << ";\n";
+    os << "static constexpr int nsurf = " << nsurf << ";\n";
+    os << "static constexpr int nsurfq = " << nsurfq << ";\n";
+    os << "static constexpr int nvqoi = " << nvqoi << ";\n";
+    os << "static constexpr int nmaterialstate = " << nmaterialstate << ";\n";
+    os.close();
 }

@@ -1,0 +1,57 @@
+% exasim_setup — put the Exasim MATLAB frontend on the path.
+%
+% Usage:
+%   run('<prefix>/share/exasim/matlab/exasim_setup.m')      % installed
+%   run('<repo>/frontends/Matlab/exasim_setup.m')           % source tree
+%
+% Runtime data (datain/, dataout/) is written under the working directory
+% (override with pde.datapath); generated code and the solver build live in
+% the hidden pde.builddir (default <cwd>/.exasim).
+
+srcdir = fileparts(mfilename('fullpath'));
+addpath(fullfile(srcdir, 'Gencode'));
+addpath(fullfile(srcdir, 'master'));
+addpath(fullfile(srcdir, 'Mesh'));
+addpath(fullfile(srcdir, 'Mesh', 'boundaryexpressions'));
+addpath(fullfile(srcdir, 'Mesh', 'mkmesh'));
+addpath(fullfile(srcdir, 'Mesh', 'cmesh'));
+addpath(fullfile(srcdir, 'Mesh', 'lesmesh'));
+addpath(fullfile(srcdir, 'Mesh', 'surfmesh'));
+addpath(fullfile(srcdir, 'HDG'));
+addpath(fullfile(srcdir, 'Materials'));
+addpath(fullfile(srcdir, 'Preprocessing'));
+addpath(fullfile(srcdir, 'Postprocessing'));
+addpath(fullfile(srcdir, 'Utilities'));
+addpath(fullfile(srcdir, 'STG'));
+
+% Make external tools in common nonstandard prefixes visible without
+% clobbering the user's PATH.
+currentPath = getenv('PATH');
+pathEntries = strsplit(currentPath, pathsep, 'CollapseDelimiters', false);
+uniqueEntries = {};
+for pathIndex = 1:numel(pathEntries)
+    if ~any(strcmp(uniqueEntries, pathEntries{pathIndex}))
+        uniqueEntries{end+1} = pathEntries{pathIndex}; %#ok<AGROW>
+    end
+end
+toolPaths = {'/usr/bin', '/usr/local/bin', '/opt/local/bin', '/opt/homebrew/bin'};
+for pathIndex = 1:numel(toolPaths)
+    if ~any(strcmp(uniqueEntries, toolPaths{pathIndex}))
+        uniqueEntries{end+1} = toolPaths{pathIndex}; %#ok<AGROW>
+    end
+end
+updatedPath = strjoin(uniqueEntries, pathsep);
+if ~strcmp(updatedPath, currentPath)
+    setenv('PATH', updatedPath);
+end
+setenv('EXASIM_PREFIX', '@CMAKE_INSTALL_PREFIX@');
+
+if exist('OCTAVE_VERSION', 'builtin')
+    try
+        pkg('load', 'symbolic');
+    catch
+    end
+end
+
+fprintf("==> Exasim MATLAB frontend ...\n");
+clear srcdir currentPath pathEntries uniqueEntries toolPaths pathIndex updatedPath;

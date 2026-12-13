@@ -454,10 +454,17 @@ void koornwinder2d(double *f,double *x, int numPoints, int porder, int derivativ
     }
     // xc: numPoints / nd
     
+    // The collapsed vertex y = 1 is detected with a tolerance because stored
+    // master nodes carry roundoff (e.g. 0.9999999999999999 for a tet face vertex).
+    const double vertexTolerance = 64.0 * 2.220446049250313e-16;
     for (j = 0; j < numPoints; j++) {
         e[0*numPoints+j] = 2.0 * (1.0+xc[0*numPoints+j]) / (1.0-xc[1*numPoints+j]) - 1.0;
         e[1*numPoints+j] = xc[1*numPoints+j];
-        if (x[1*numPoints+j] == 1.0) {
+        if (x[1*numPoints+j] > 0.99999999 && x[1*numPoints+j] < 1.0 - vertexTolerance) {
+            e[0*numPoints+j] = 2.0 * (1.0+x[0*numPoints+j]) / (1.0-x[1*numPoints+j]) - 1.0;
+            e[1*numPoints+j] = x[1*numPoints+j];
+        }
+        if (x[1*numPoints+j] >= 1.0 - vertexTolerance) {
             e[0*numPoints+j] = -1.0;
             e[1*numPoints+j] =  1.0;
         }
@@ -1020,8 +1027,16 @@ Master initializeMaster(PDE& pde, Mesh& mesh)
 {    
     Master master;
     
+    auto existing_file = [](const std::string& filename) {
+        std::ifstream f(filename.c_str(), std::ios::binary);
+        return f.good();
+    };
     std::string fn1 = make_path(pde.exasimpath, "/text2code/text2code/masternodes.bin");
     std::string fn2 = make_path(pde.exasimpath, "/text2code/text2code/gaussnodes.bin");
+    if (!existing_file(fn1))
+        fn1 = make_path(pde.exasimpath, "/share/exasim/masternodes.bin");
+    if (!existing_file(fn2))
+        fn2 = make_path(pde.exasimpath, "/share/exasim/gaussnodes.bin");
     
     masternodes(master.xpe, master.telem, master.xpf, master.tface, master.perm, pde.porder, mesh.dim, mesh.elemtype, fn1);     
     gaussnodes(master.gpe, master.gwe, pde.pgauss, mesh.dim, mesh.elemtype, fn2); 
@@ -1255,8 +1270,17 @@ void buildMesh(Mesh& mesh, const PDE& pde, const Master& master)
     //print2iarray(mesh.f.data(), mesh.nfe, mesh.ne);
     //print2iarray(mesh.t.data(), mesh.nve, mesh.ne);
     
-    if (pde.coupledinterface>0) {
-        interface_elements(mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, pde.coupledinterface);
+    if (!pde.interactionSelectors.empty()) {
+        vector<int> selectors;
+        selectors.reserve(pde.interactionSelectors.size());
+        for (int selector : pde.interactionSelectors) selectors.push_back(selector - 1);
+        interface_elements(mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, selectors);
+        std::cout << "Finished interface_elements.\n";
+    }
+    else if (pde.coupledinterface>0) {
+        // mesh.f stores zero-based boundary-expression IDs, while pde.coupledinterface
+        // follows the one-based frontend/Text2Code application convention.
+        interface_elements(mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, pde.coupledinterface - 1);
         std::cout << "Finished interface_elements.\n";
     }
          

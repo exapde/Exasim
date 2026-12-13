@@ -1,10 +1,10 @@
 model = "ModelD";
 modelfile = "pdemodel.txt";
 meshfile = "grid.bin"; 
-discretization = "hdg";
+discretization = "ldg";
 platform = "cpu";
 
-builtinmodelID = 1;
+builtinmodelID = 0;
 gendatain = 0;
 mpiprocs = 2;
 debugmode = 0;
@@ -16,8 +16,6 @@ pgauss = 6;
 torder = 1;
 nstage = 1;
 
-ncu = 1;
-ncw = 0;
 neb = 4096;
 nfb = 8192;
 
@@ -52,4 +50,3 @@ periodicexprs1 = [];
 periodicboundaries2 = [];
 periodicexprs2 = [];
 interfaceconditions = [];
-

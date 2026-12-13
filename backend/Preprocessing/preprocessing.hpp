@@ -20,13 +20,16 @@
 #include "readmesh.hpp"
 #include "makemeshexasim.hpp"
 #include "makemaster.hpp"
+#include "selectorunion.hpp"
 #include "makemasterexasim.hpp"
 #include "domaindecomposition.hpp"
 #include "writebinaryfilesexasim.hpp"
+#include "uniformrefinement.hpp"
 
 #ifdef HAVE_PARMETIS
 #ifdef HAVE_MPI
 #include "parmetisexasim.hpp"
+#include "uniformrefinementpar.hpp"
 #endif
 #endif
 
@@ -39,8 +42,15 @@ inline CPreprocessing::CPreprocessing(std::string filein, int rank, int commsize
   pde = initializePDE(params, rank);
   pde.mpiprocs = commsize;
 
-  spec = TextParser::parseFile(make_path(pde.datapath, pde.modelfile));
-  spec.exasimpath = pde.exasimpath;
+  // A built-in model library (builtinmodelID > 0) provides the kernels and its
+  // dimensions come from pdeapp.txt metadata, so the text model file is not
+  // parsed at all; otherwise parse pdemodel.txt as usual.
+  if (useBuiltInAppMetadata(pde)) {
+    validateBuiltInAppMetadata(pde);
+  } else {
+    spec = TextParser::parseFile(make_path(pde.datapath, pde.modelfile));
+    spec.exasimpath = pde.exasimpath;
+  }
 }
 
 // Programmatic constructor: caller passes pre-populated structs and we
@@ -71,6 +81,7 @@ inline void CPreprocessing::SerialPreprocessing()
         mesh = initializeMesh(params, pde);
 
     master = initializeMaster(pde, mesh);
+    uniformRefineMesh(mesh, pde, master, mpirank);
     writeBinaryFiles(pde, mesh, master, spec);
 
     if (mesh.nbndexpr > 0) freeCharArray(mesh.boundaryExprs, mesh.nbndexpr);
@@ -98,6 +109,8 @@ inline void CPreprocessing::ParallelPreprocessing(MPI_Comm comm)
     MPI_Barrier(comm);
 
     callParMetis(mesh, pde, comm);
+
+    uniformRefineParMesh(mesh, pde, master, comm);
 
     dmd = initializeDMD(mesh, master, pde, comm);
 
@@ -127,9 +140,10 @@ inline CPreprocessing::~CPreprocessing()
 // the bundle to `CSolution<M>(Preprocessed&&, ...)`.
 //
 // Currently serial-only (mpiprocs == 1). MPI variant lands in 7.6.
-inline exasim::Preprocessed CPreprocessing::take()
+template <class T, class I>
+inline exasim::PreprocessedT<T, I> CPreprocessing::take()
 {
-    using exasim::Preprocessed;
+    using Preprocessed = exasim::PreprocessedT<T, I>;
 
     // Mesh + master setup (file-driven path runs these inside
     // SerialPreprocessing; the programmatic path can pre-populate
@@ -137,25 +151,16 @@ inline exasim::Preprocessed CPreprocessing::take()
     if (mesh.np == 0)
         mesh = initializeMesh(params, pde);
     Master mas = initializeMaster(pde, mesh, mpirank);
+    uniformRefineMesh(mesh, pde, mas, mpirank);
 
-    // Mirrors writeBinaryFiles' spec → pde adjustment so dimensions
-    // are consistent with what the legacy file path computes.
-    for (const auto& vec : spec.vectors) {
-        const std::string& name = vec.first;
-        int size = vec.second;
-        if (name == "uhat") pde.ncu = size;
-        if (name == "v")    pde.ncv = size;
-        if (name == "w")    pde.ncw = size;
-        if (name == "uq")   pde.nc  = size;
+    pde.nd = mesh.dim;
+    pde.ncx = mesh.dim;
+    if (useBuiltInAppMetadata(pde)) {
+        validateBuiltInAppMetadata(pde);
+    } else {
+        applyParsedSpecMetadata(pde, spec);
     }
-    for (size_t i = 0; i < spec.functions.size(); ++i) {
-        const auto& fn = spec.functions[i];
-        if (fn.name == "VisScalars") pde.nsca  = fn.outputsize;
-        if (fn.name == "VisVectors") pde.nvec  = fn.outputsize / pde.nd;
-        if (fn.name == "VisTensors") pde.nten  = fn.outputsize / (pde.nd*pde.nd);
-        if (fn.name == "QoIboundary") pde.nsurf = fn.outputsize;
-        if (fn.name == "QoIvolume")  pde.nvqoi = fn.outputsize;
-    }
+    finalizePDEModelSizes(pde);
 
     if (pde.mpiprocs > 1)
         error("CPreprocessing::take(): MPI path lands in HOT.7.6. Use SerialPreprocessing or pde.mpiprocs=1.");
@@ -176,11 +181,11 @@ inline exasim::Preprocessed CPreprocessing::take()
 
     // Build the four runtime structs directly from typed sources.
     Preprocessed out;
-    out.app    = exasim::buildAppStruct(pde);
-    out.master = exasim::buildMasterStruct(mas);
-    out.mesh   = exasim::buildMeshStruct(mesh, mas, dmd_local, bf,
+    out.app    = exasim::buildAppStruct<T, I>(pde);
+    out.master = exasim::buildMasterStruct<T, I>(mas);
+    out.mesh   = exasim::buildMeshStruct<T, I>(mesh, mas, dmd_local, bf,
                                          pde.hybrid, pde.mpiprocs, out.ti);
-    out.sol    = exasim::buildSolStruct(mesh, mas, pde, dmd_local);
+    out.sol    = exasim::buildSolStruct<T, I>(mesh, mas, pde, dmd_local);
     out.save_outputs = (pde.saveOutputs != 0);
 
     // Free the char-array boundary expression buffers — they were
@@ -202,9 +207,10 @@ inline exasim::Preprocessed CPreprocessing::take()
 // **global** node indices and rank r owning global element indices
 // `[elmdist[r], elmdist[r+1])`. ParMETIS will repartition for load
 // balance regardless of the initial split.
-inline exasim::Preprocessed CPreprocessing::takeParallel(MPI_Comm comm)
+template <class T, class I>
+inline exasim::PreprocessedT<T, I> CPreprocessing::takeParallel(MPI_Comm comm)
 {
-    using exasim::Preprocessed;
+    using Preprocessed = exasim::PreprocessedT<T, I>;
 
     if (mesh.np == 0)
         error("CPreprocessing::takeParallel: caller must populate `mesh` "
@@ -214,23 +220,14 @@ inline exasim::Preprocessed CPreprocessing::takeParallel(MPI_Comm comm)
     MPI_Comm_rank(comm, &rank);
     MPI_Comm_size(comm, &csize);
 
-    // Same spec → pde adjustments writeBinaryFiles does serially.
-    for (const auto& vec : spec.vectors) {
-        const std::string& name = vec.first;
-        int size = vec.second;
-        if (name == "uhat") pde.ncu = size;
-        if (name == "v")    pde.ncv = size;
-        if (name == "w")    pde.ncw = size;
-        if (name == "uq")   pde.nc  = size;
+    pde.nd = mesh.dim;
+    pde.ncx = mesh.dim;
+    if (useBuiltInAppMetadata(pde)) {
+        validateBuiltInAppMetadata(pde);
+    } else {
+        applyParsedSpecMetadata(pde, spec);
     }
-    for (size_t i = 0; i < spec.functions.size(); ++i) {
-        const auto& fn = spec.functions[i];
-        if (fn.name == "VisScalars") pde.nsca  = fn.outputsize;
-        if (fn.name == "VisVectors") pde.nvec  = fn.outputsize / pde.nd;
-        if (fn.name == "VisTensors") pde.nten  = fn.outputsize / (pde.nd*pde.nd);
-        if (fn.name == "QoIboundary") pde.nsurf = fn.outputsize;
-        if (fn.name == "QoIvolume")  pde.nvqoi = fn.outputsize;
-    }
+    finalizePDEModelSizes(pde);
 
     if (rank == 0) {
         std::cout << "[takeParallel] entering: np_local=" << mesh.np
@@ -245,6 +242,7 @@ inline exasim::Preprocessed CPreprocessing::takeParallel(MPI_Comm comm)
 
     // ParMETIS repartition + DMD setup — same as ParallelPreprocessing.
     callParMetis(mesh, pde, comm);
+    uniformRefineParMesh(mesh, pde, mas, comm);
     if (rank == 0) std::cout << "[takeParallel] after callParMetis: ne=" << mesh.ne << " np=" << mesh.np
                              << " dim=" << mesh.dim << " nfe=" << mesh.nfe << " nvf=" << mesh.nvf
                              << " elemtype=" << mesh.elemtype
@@ -318,11 +316,11 @@ inline exasim::Preprocessed CPreprocessing::takeParallel(MPI_Comm comm)
 
     // Now build the four runtime structs.
     Preprocessed out;
-    out.app    = exasim::buildAppStruct(pde);
-    out.master = exasim::buildMasterStruct(mas);
-    out.mesh   = exasim::buildMeshStructParallel(mesh, mas, dmd_local, bf_full,
+    out.app    = exasim::buildAppStruct<T, I>(pde);
+    out.master = exasim::buildMasterStruct<T, I>(mas);
+    out.mesh   = exasim::buildMeshStructParallel<T, I>(mesh, mas, dmd_local, bf_full,
                                                  tg_full, pde.hybrid);
-    out.sol    = exasim::buildSolStructParallel(mas, pde, dmd_local, xdg_full, mesh.dim);
+    out.sol    = exasim::buildSolStructParallel<T, I>(mas, pde, dmd_local, xdg_full, mesh.dim);
     out.ti     = std::move(tg_full);   // cpuInitFromStructs / buildConn read this
     out.save_outputs = (pde.saveOutputs != 0);
 
@@ -336,4 +334,3 @@ inline exasim::Preprocessed CPreprocessing::takeParallel(MPI_Comm comm)
 #endif
 
 #endif        
-
