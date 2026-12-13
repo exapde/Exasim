@@ -1,6 +1,6 @@
-% Add Exasim to Matlab search path
-cdir = pwd(); ii = strfind(cdir, "Exasim");
-run(cdir(1:(ii+5)) + "/install/setpath.m");
+% Put the Exasim MATLAB frontend on the path. For an installed Exasim use
+% run('<prefix>/share/exasim/matlab/exasim_setup.m') instead.
+run(fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', 'frontends', 'Matlab', 'exasim_setup.m'));
 
 % initialize pde structure and mesh structure
 [pde,mesh] = initializeexasim();
@@ -30,7 +30,7 @@ pde.Cxxpreprocessing = 0;
 [mesh.p,mesh.t] = linemesh(5);
 
 % expressions for domain boundaries
-mesh.boundaryexpr = {@(p) abs(p(1))<1e-8, @(p) abs(p(1)-1<1e-8)};
+mesh.boundaryexpr = {@(p) abs(p(1))<1e-8, @(p) abs(p(1)-1)<1e-8};
 
 mesh.boundarycondition = [1;1]; %set boundary condition for each boundary
 
@@ -42,5 +42,4 @@ figure(1); clf; plot(mesh.dgnodes(:),u(:))
 grid on
 
 return;
-
 

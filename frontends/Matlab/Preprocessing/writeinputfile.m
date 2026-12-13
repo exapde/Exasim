@@ -1,5 +1,13 @@
 function writeinputfile(filename, pde, mesh)
 
+checkconformalinterface(pde);
+
+if isfield(pde,'interactions') && ~isempty(pde.interactions)
+  writeinteractionfile(fullfile(fileparts(filename),'interaction.txt'),pde.interactions);
+  pde.interactionfile = "interaction.txt";
+  pde.numdomains = pde.interactiontable(2);
+end
+
 fid = fopen(filename, 'w');
 if fid == -1
     error('Cannot open file %s for writing.', filename);
@@ -19,6 +27,9 @@ pde.dt = pde.dt(:)';
 pde.tau = pde.tau(:)';
 pde.physicsparam = pde.physicsparam(:)';
 pde.externalparam = pde.externalparam(:)';
+if isfield(pde, 'ncv') == 0 && isfield(pde, 'nco')
+  pde.ncv = pde.nco;
+end
 if isfield(pde, 'wmModelIDs') == 0, pde.wmModelIDs = []; end
 if isfield(pde, 'wmBoundaries') == 0, pde.wmBoundaries = []; end
 if isfield(pde, 'wmDistances') == 0, pde.wmDistances = []; end
@@ -27,7 +38,7 @@ pde.wmBoundaries = pde.wmBoundaries(:)';
 pde.wmDistances = pde.wmDistances(:)';
 
 pde.boundaryconditions = mesh.boundarycondition(:)';
-pde.boundaryexpressions = convertHandlesToStrings(mesh.boundaryexpr);
+pde.boundaryexpressions = normalizeText2CodeExpressions(convertHandlesToStrings(mesh.boundaryexpr));
 if isfield(mesh, "curvedboundary")
   pde.curvedboundaries = mesh.curvedboundary;
 else
@@ -35,6 +46,8 @@ else
 end
 if isfield(mesh, "curvedboundaryexprs")
   pde.curvedboundaryexprs = mesh.curvedboundaryexprs;
+elseif isfield(mesh, "curvedboundaryexpr")
+  pde.curvedboundaryexprs = mesh.curvedboundaryexpr;
 else
   pde.curvedboundaryexprs = [];
 end
@@ -43,7 +56,7 @@ if isfield(pde, 'curvedboundaries') == 0 || isempty(pde.curvedboundaries)
   pde.curvedboundaries = 0*pde.boundaryconditions;
   pde.curvedboundaryexprs = repmat("", [1 length(pde.boundaryconditions)]);
 else
-  pde.curvedboundaryexprs = convertHandlesToStrings(pde.curvedboundaryexprs);
+  pde.curvedboundaryexprs = normalizeText2CodeExpressions(convertHandlesToStrings(pde.curvedboundaryexprs));
 end
 
 % mesh.periodicexpr = {2, @(p) p(2,:), 4, @(p) p(2,:)};
@@ -63,8 +76,8 @@ else
   pde.periodicexprs2 = strings(1,m);
   for j = 1:m
     pde.periodicboundaries1(j) = periodicexpr{j,1};
-    pde.periodicboundaries1(j) = periodicexpr{j,3};    
-    tm = convertHandlesToStrings({periodicexpr{j,2}});    
+    pde.periodicboundaries2(j) = periodicexpr{j,3};
+    tm = normalizeText2CodeExpressions(convertHandlesToStrings({periodicexpr{j,2}}));
     if tm == "xy"
       pde.periodicexprs1(2*j-1:2*j) = ["x", "y"];
     elseif tm == "xz"
@@ -74,7 +87,7 @@ else
     else
       pde.periodicexprs1(j) = tm;
     end    
-    tm = convertHandlesToStrings({periodicexpr{j,4}});    
+    tm = normalizeText2CodeExpressions(convertHandlesToStrings({periodicexpr{j,4}}));
     if tm == "xy"
       pde.periodicexprs2(2*j-1:2*j) = ["x", "y"];
     elseif tm == "xz"
@@ -98,22 +111,22 @@ if isfield(pde, 'meshfile') == 0
   writebin(pde.meshfile, [size(mesh.p) size(mesh.t) mesh.p(:)' mesh.t(:)']);
 end
 
-if isfield(mesh, 'dgnodes') == 1
+if isfield(mesh, 'dgnodes') == 1 && isfield(pde, 'xdgfile') == 0
   pde.xdgfile = "xdg.bin";  
   writebin(pde.xdgfile, [size(mesh.dgnodes) mesh.dgnodes(:)']);
 end
 
-if isfield(mesh, 'udg') == 1
+if isfield(mesh, 'udg') == 1 && isfield(pde, 'udgfile') == 0
   pde.udgfile = "udg.bin";  
   writebin(pde.udgfile, [size(mesh.udg) mesh.udg(:)']);
 end
 
-if isfield(mesh, 'vdg') == 1
+if isfield(mesh, 'vdg') == 1 && isfield(pde, 'vdgfile') == 0
   pde.vdgfile = "vdg.bin";  
   writebin(pde.vdgfile, [size(mesh.vdg) mesh.vdg(:)']);
 end
 
-if isfield(mesh, 'wdg') == 1
+if isfield(mesh, 'wdg') == 1 && isfield(pde, 'wdgfile') == 0
   pde.wdgfile = "wdg.bin";  
   writebin(pde.wdgfile, [size(mesh.wdg) mesh.wdg(:)']);
 end
@@ -121,14 +134,29 @@ end
 %fprintf(fid, 'Input file saved on: %s\n\n', datestr(now));
 fields = fieldnames(pde);
 requiredKeys = ["exasimpath", "datapath", "model", "modelfile", "meshfile", "xdgfile",...
-  "udgfile", "vdgfile", "wdgfile", "discretization",...
-  "platform", "mpiprocs", "debugmode", "runmode", "modelnumber", "porder", "pgauss","torder",...
-  "nstage","ncu", "ncw", "neb", "nfb", "NewtonIter", "NewtonTol", "GMRESiter", "GMRESrestart",...
+  "udgfile", "vdgfile", "wdgfile", "uniformrefinementlevel", "materialdatabase", "discretization",...
+  "platform", "mpiprocs", "debugmode", "runmode", "modelnumber", "interactionfile", "numdomains", "porder", "pgauss","torder",...
+  "builtinmodelID", "frontendgenerated",...
+  "nstage","ncu", "ncv", "ncw", "neb", "nfb", "NewtonIter", "NewtonTol", "GMRESiter", "NewtonGMRESfirst", "NewtonGMRESgrowth", "GMRESrestart",...
   "GMREStol", "GMRESortho","ppdegree","RBdim", "matvecorder", "matvectol", "precMatrixType",...
-  "preconditioner", "time", "tau", "dt", "physicsparam", "externalparam", "boundaryconditions",...
-  "wmModelIDs", "wmBoundaries", "wmDistances",...
+  "preconditioner", "compositehdg", "compositebatchsize", "compositebc", "saveSolFreq", "saveSolOpt", "saveSolBouFreq", "ibs", "saveSolBouLoc", "saveParaview",...
+  "physicsparamwarmstart", "AV", "AVdistfunction", "distanceboundaryconditions", "AVsmoothingIter", ...
+  "AVsmoothingMethod", "AVHelmholtzCoeff", "AVcontinuationIter", ...
+  "AVcontinuationLogScale", "AVcoeffStart", "AVcoeffEnd", "frozenAVflag", ...
+  "meshadaptenabled", "meshadaptfield", "meshadaptavcomponent", ...
+  "meshadaptsmoothingpasses", "meshadaptiterations", "meshadaptalpha", ...
+  "meshadaptqmin", "meshadaptqmax", "meshadaptHelmholtzCoeff", ...
+  "meshadapttargetexponent", "meshadaptpoissonratio", "meshadaptyoungmodulus", ...
+  "meshadaptminimumyoungmodulus", "meshadaptshearscale", ...
+  "meshadaptvolumetricscale", "meshadaptforcescale", "meshadaptdamping", ...
+  "meshadaptminimumjacobianratio", "meshadaptHelmholtzTau", ...
+  "meshadaptelasticitytau", "meshadaptboundaryconditions", ...
+  "time", "tau", "dt", "physicsparam", "avparam1", "avparam2",...
+  "physicsparamcases", "externalparam", "boundaryconditions",...
+  "stgNmode", "stgchem", "stgib", "stgdata", "stgparam",...
+  "dae_alpha","dae_beta","dae_gamma","wmModelIDs", "wmBoundaries", "wmDistances",...
   "boundaryexpressions", "curvedboundaries", "curvedboundaryexprs", "periodicboundaries1",...
-  "periodicexprs1", "periodicboundaries2","periodicexprs2", "interfaceconditions"];
+  "periodicexprs1", "periodicboundaries2","periodicexprs2", "interfaceconditions", "interfacefluxmap", "interfacetype"];
   
 for i = 1:length(requiredKeys)
     key = requiredKeys(i);    
@@ -142,19 +170,28 @@ for i = 1:length(requiredKeys)
       
     if match == 1
        value = pde.(key);
+      if key == "materialdatabase" && isempty(strtrim(char(value)))
+        continue;
+      end
       if isnumeric(value) || islogical(value)        
         if isempty(value)
           fprintf(fid, '%s = [];\n', key);       
         elseif length(value)==1
-          if key == "dt" || key == "tau" || key == "physicsparam" || key == "externalparam" || key == "boundaryconditions" || key == "wmModelIDs" || key == "wmBoundaries" || key == "wmDistances" || key == "curvedboundaries" || key == "periodicboundaries1" || key == "periodicboundaries2"
-            fprintf(fid, '%s = [%s];\n', key, mat2str(value));       
+          if key == "dt" || key == "tau" || key == "physicsparam" || key == "externalparam" || key == "boundaryconditions" || key == "distanceboundaryconditions" || key == "meshadaptboundaryconditions" || key == "stgib" || key == "stgdata" || key == "stgparam" || key == "wmModelIDs" || key == "wmBoundaries" || key == "wmDistances" || key == "curvedboundaries" || key == "periodicboundaries1" || key == "periodicboundaries2" || key == "interfacefluxmap"
+            fprintf(fid, '%s = [%s];\n', key, mat2str(value, 17));
           else
-            fprintf(fid, '%s = %s;\n', key, mat2str(value));       
+            fprintf(fid, '%s = %s;\n', key, mat2str(value, 17));
           end
+        elseif key == "physicsparamcases"
+          fprintf(fid, '%s = %s;\n', key, mat2str(value, 17));
         else                       
-          tm = num2str(value(1));
+          tm = num2str(value(1), 17);
+          sep = ", ";
+          if key == "interfaceconditions" && size(value,2) == 1
+            sep = "; ";
+          end
           for k = 2:length(value)
-            tm = tm +  ", " + num2str(value(k));            
+            tm = tm +  sep + num2str(value(k), 17);
           end          
           tm = "[" + tm + "]";          
           fprintf(fid, '%s = %s;\n', key, char(tm));         
@@ -207,4 +244,35 @@ end
 
 end
 
+function writeinteractionfile(filename,interaction)
+fid=fopen(filename,'w');
+if fid==-1, error('Cannot open file %s for writing.',filename); end
+cleanup=onCleanup(@() fclose(fid)); %#ok<NASGU>
+keys={'domains','type','interface1','condition1','fluxmap1','interface2','condition2','fluxmap2'};
+for k=1:numel(interaction)
+  fprintf(fid,'// interaction %d\n',k);
+  for j=1:numel(keys)
+    key=keys{j}; value=interaction(k).(key);
+    if ismember(key,{'domains','fluxmap1','fluxmap2'})
+      fprintf(fid,'%s = [%s];\n',key,strjoin(string(value(:)'),', '));
+    else
+      fprintf(fid,'%s = %d;\n',key,value);
+    end
+  end
+end
+end
+
   
+function value = normalizeText2CodeExpressions(value)
+% MATLAB mesh callbacks use elementwise operators, but text2code evaluates
+% scalar coordinates. Strip only the elementwise dots in serialized text.
+if iscell(value)
+  for ii = 1:numel(value)
+    value{ii} = normalizeText2CodeExpressions(value{ii});
+  end
+elseif isstring(value)
+  value = replace(value, [".^", ".*", "./"], ["^", "*", "/"]);
+elseif ischar(value)
+  value = strrep(strrep(strrep(value, '.^', '^'), '.*', '*'), './', '/');
+end
+end

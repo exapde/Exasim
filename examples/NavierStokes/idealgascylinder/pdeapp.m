@@ -1,7 +1,6 @@
-% Add Exasim to Matlab search path
-cdir = pwd(); ii = strfind(cdir, "Exasim");
-ii = ii(end);
-run(cdir(1:(ii+5)) + "/install/setpath.m");
+% Put the Exasim MATLAB frontend on the path. For an installed Exasim use
+% run('<prefix>/share/exasim/matlab/exasim_setup.m') instead.
+run(fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', 'frontends', 'Matlab', 'exasim_setup.m'));
 
 % initialize pde structure and mesh structure
 [pde,~] = initializeexasim();
@@ -70,7 +69,7 @@ mesh.vdg(:,1,:) = 0.03.*tanh(dist*nm);
 mesh.udg = sol;
 [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 runcode(pde, 1); % run C++ code
-sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],2,1);
 
 disp("Iter 3")
@@ -78,7 +77,7 @@ mesh.vdg(:,1,:) = 0.02.*tanh(dist*nm);
 mesh.udg = sol;
 [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 runcode(pde, 1); % run C++ code
-sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[]);
 figure(2); clf; scaplot(mesh, (Tref/Tinf)*eulereval(sol, 't',gam,Minf),[]);
 
@@ -87,7 +86,7 @@ mesh.vdg(:,1,:) = 0.015.*tanh(dist*nm);
 mesh.udg = sol;
 [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 runcode(pde, 1); % run C++ code
-sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 
 % disp("Iter 5")
@@ -95,7 +94,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % mesh.udg = sol;
 % [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 
 % disp("Iter 6")
@@ -103,7 +102,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % mesh.udg = sol;
 % [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % colorbar; colormap('jet'); axis on; axis equal; axis tight; set(gca,'FontSize',16);
 
@@ -113,7 +112,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % mesh.udg = sol;
 % [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % colorbar; colormap('jet'); axis on; axis equal; axis tight; set(gca,'FontSize',16);
 % 
@@ -123,7 +122,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % mesh.udg = sol;
 % [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % colorbar; colormap('jet'); axis on; axis equal; axis tight; set(gca,'FontSize',16);
 % 
@@ -133,7 +132,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % mesh.udg = sol;
 % [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % colorbar; colormap('jet'); axis on; axis equal; axis tight; set(gca,'FontSize',16);
 % 
@@ -143,7 +142,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % mesh.udg = sol;
 % [pde,mesh,master,dmd] = preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % colorbar; colormap('jet'); axis on; axis equal; axis tight; set(gca,'FontSize',16);
 % 
@@ -155,7 +154,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % pde.linearsolveriter = 500; %try 100
 % preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[0 Minf],1); colorbar;
 % figure(2); clf; scaplot(mesh, mesh.vdg(:,1,:),[],2); colorbar;
 % 
@@ -167,7 +166,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % pde.linearsolveriter = 500; %try 100
 % preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[0 Minf],1); colorbar;
 % figure(2); clf; scaplot(mesh, mesh.vdg(:,1,:),[],2); colorbar;
 % 
@@ -179,7 +178,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % pde.linearsolveriter = 500; %try 100
 % preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[0 Minf],1); colorbar;
 % figure(2); clf; scaplot(mesh, mesh.vdg(:,1,:),[],2); colorbar;
 % 
@@ -191,7 +190,7 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % pde.linearsolveriter = 500; %try 100
 % preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[0 Minf],1); colorbar;
 % figure(2); clf; scaplot(mesh, eulereval(sol, 't',gam,Minf),[],1); colorbar;
 % figure(3); clf; scaplot(mesh, mesh.vdg(:,1,:),[],2); colorbar;
@@ -202,6 +201,6 @@ figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[],1);
 % mesh.udg = sol;
 % preprocessing(pde,mesh);
 % runcode(pde, 1); % run C++ code
-% sol = fetchsolution(pde,master,dmd, pde.buildpath + '/dataout');
+% sol = fetchsolution(pde,master,dmd, pde.datapath + '/dataout');
 % figure(1); clf; scaplot(mesh, eulereval(sol, 'M',gam,Minf),[0 Minf],1); colorbar;
 % figure(2); clf; scaplot(mesh, mesh.vdg(:,1,:),[],2); colorbar;

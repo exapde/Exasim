@@ -828,14 +828,60 @@ inline void setperiodicfaces(int* f, int* t, const double* p, const int* t2fl,
         // Match and permute vertices
         int* in = (int*)malloc(v1len * sizeof(int));
         xiny<double>(in, q1, q2, v1len, v2len, ncomp);
+
+        // The common periodic case maps each target vertex once and the
+        // source/target vertex sets are disjoint. In that case, a single
+        // remap pass over t is equivalent to the legacy ordered scan but avoids
+        // scanning all elements once per matched vertex. Fall back when the
+        // mapping could depend on replacement order.
+        std::vector<int> remap(np, -1);
+        std::vector<int> targets;
+        targets.reserve(v1len);
+        bool useRemapPass = true;
         for (int j = 0; j < v1len; ++j) {
-          if (in[j]>=0) {
-            int old_val = v2[in[j]];
-            int new_val = v1[j];
-            for (int k = 0; k < nve * ne; ++k) {
-                if (t[k] == old_val) t[k] = new_val;
+            if (in[j] >= 0) {
+                int old_val = v2[in[j]];
+                int new_val = v1[j];
+                if (old_val < 0 || old_val >= np || new_val < 0 || new_val >= np) {
+                    useRemapPass = false;
+                    break;
+                }
+                if (remap[old_val] == -1) {
+                    remap[old_val] = new_val;
+                    targets.push_back(new_val);
+                } else if (remap[old_val] != new_val) {
+                    useRemapPass = false;
+                    break;
+                }
             }
-          }
+        }
+
+        if (useRemapPass) {
+            for (int new_val : targets) {
+                if (remap[new_val] != -1) {
+                    useRemapPass = false;
+                    break;
+                }
+            }
+        }
+
+        if (useRemapPass) {
+            for (int k = 0; k < nve * ne; ++k) {
+                int old_val = t[k];
+                if (old_val >= 0 && old_val < np && remap[old_val] != -1) {
+                    t[k] = remap[old_val];
+                }
+            }
+        } else {
+            for (int j = 0; j < v1len; ++j) {
+                if (in[j]>=0) {
+                    int old_val = v2[in[j]];
+                    int new_val = v1[j];
+                    for (int k = 0; k < nve * ne; ++k) {
+                        if (t[k] == old_val) t[k] = new_val;
+                    }
+                }
+            }
         }
 
 //         te_free(ex1);
@@ -908,20 +954,37 @@ inline void compute_dgnodes(double* dgnodes, const double* p, const int* t,
     }        
 }
 
-inline void project_dgnodes_onto_curved_boundaries(double* dgnodes, const int* f, const int* perm, const int* curvedboundary,
+inline void project_dgnodes_onto_curved_boundaries(double* dgnodes, const int* f, const int* perm, const int* curvedboundary, int ncurved,
                          char** fd_exprs, int nd, int porder, int npe, int npf, int nfe, int ne, int factor=1) 
 {
     if (porder <= 1) return;
 
     int has_curved = 0;   
     if (factor == - 1) {
-      for (int k = 0; k < nfe * ne; ++k)
-          if (f[k] <= -1 && curvedboundary[-f[k]-1] != 0)
+      for (int k = 0; k < nfe * ne; ++k) {
+          const int b = -f[k] - 1;
+          // Same diagnostic as the factor>0 branch below: the guard makes this safe,
+          // but under EXASIM_BOUNDS_CHECK we want to hear about ids the mesh produces
+          // that the configured boundary list cannot explain.
+          if (f[k] <= -1) EXASIM_CHECK_INDEX(b, ncurved, "curvedboundary[-f[k]-1]");
+          if (f[k] <= -1 && b >= 0 && b < ncurved && curvedboundary[b] != 0)
               has_curved = 1;
+      }
     } else {
-       for (int k = 0; k < nfe * ne; ++k)
-          if (f[k] > -1 && curvedboundary[f[k]] != 0)
+       for (int k = 0; k < nfe * ne; ++k) {
+          // Diagnostic only: the `f[k] < ncurved` guard below already makes this safe.
+          // Under EXASIM_BOUNDS_CHECK we want to be TOLD that the mesh is producing
+          // boundary ids outside the configured list, rather than silently skipping
+          // them, because that usually means the input or the decomposition is wrong.
+          // Only when f[k] is ACTUALLY used as an index. The earlier form passed 0 for
+          // interior faces (f[k] <= -1), so a mesh with no curved boundaries configured
+          // (ncurved == 0) aborted an EXASIM_BOUNDS_CHECK build on a code path that is
+          // provably safe -- the `f[k] > -1 && f[k] < ncurved` guard below never reads.
+          // A checker that fires on correct code is one people switch off.
+          if (f[k] > -1) EXASIM_CHECK_INDEX(f[k], ncurved, "curvedboundary[f[k]]");
+          if (f[k] > -1 && f[k] < ncurved && curvedboundary[f[k]] != 0)
               has_curved = 1;
+       }
     }       
 
     if (!has_curved) return;
@@ -938,9 +1001,15 @@ inline void project_dgnodes_onto_curved_boundaries(double* dgnodes, const int* f
             if (fid < 0) continue;
 
             int k = fid;
+            // The face array can carry ids outside the configured boundary list
+            // (this varies with the MPI decomposition). Without this bound the reads
+            // below run off the end of curvedboundary/fd_exprs.
+            EXASIM_CHECK_INDEX(k, ncurved, "curvedboundary[k] / fd_exprs[k]");
+            if (k >= ncurved) continue;
             if (curvedboundary[k] != 1) continue;
 
-            const char* expr_str = fd_exprs[k];
+            const char* expr_str = fd_exprs ? fd_exprs[k] : nullptr;
+            if (expr_str == nullptr || expr_str[0] == '\0') continue;
             double x=0, y=0, z=0;
             
             te_parser tep;
@@ -1045,7 +1114,7 @@ inline void project_dgnodes_onto_curved_boundaries(double* dgnodes, const int* f
 // are skipped regardless.
 inline void project_dgnodes_onto_curved_boundaries(
     double* dgnodes, const int* f, const int* perm,
-    const int* curvedboundary,
+    const int* curvedboundary, int ncurved,
     const std::vector<BoundaryLevelSet>& level_sets,
     int nd, int porder, int npe, int npf, int nfe, int ne, int factor = 1)
 {
@@ -1053,11 +1122,13 @@ inline void project_dgnodes_onto_curved_boundaries(
 
     int has_curved = 0;
     if (factor == -1) {
-        for (int k = 0; k < nfe * ne; ++k)
-            if (f[k] <= -1 && curvedboundary[-f[k]-1] != 0) has_curved = 1;
+        for (int k = 0; k < nfe * ne; ++k) {
+            const int b = -f[k] - 1;
+            if (f[k] <= -1 && b >= 0 && b < ncurved && curvedboundary[b] != 0) has_curved = 1;
+        }
     } else {
         for (int k = 0; k < nfe * ne; ++k)
-            if (f[k] >  -1 && curvedboundary[ f[k]   ] != 0) has_curved = 1;
+            if (f[k] >  -1 && f[k] < ncurved && curvedboundary[ f[k] ] != 0) has_curved = 1;
     }
     if (!has_curved) return;
 
@@ -1071,6 +1142,7 @@ inline void project_dgnodes_onto_curved_boundaries(
             if (factor == -1) fid = fid - 1;
             if (fid < 0) continue;
             int k = fid;
+            if (k >= ncurved) continue;
             if (curvedboundary[k] != 1) continue;
             if (k >= (int)level_sets.size() || !level_sets[k]) continue;
             const auto& level_set = level_sets[k];
@@ -1491,39 +1563,15 @@ inline Mesh initializeParMesh(const InputParams& params, const ParsedSpec& spec,
     ensure_dir(pde.datainpath);
     ensure_dir(pde.dataoutpath);
     
-    for (const auto& vec : spec.vectors) {
-        const std::string& name = vec.first;
-        int size = vec.second;
-        if (name == "uhat") pde.ncu = size;
-        if (name == "v") pde.ncv = size;
-        if (name == "w") pde.ncw = size;
-        if (name == "uq") pde.nc = size;        
-    }
-        
     mesh.dim = mesh.nd;
     pde.nve = mesh.nve; pde.np = mesh.np_global; pde.ne = mesh.ne_global; pde.elemtype = mesh.elemtype;                
     pde.nd = mesh.dim; pde.ncx = mesh.dim;
-    if (pde.model=="ModelC" || pde.model=="modelC") {
-        pde.wave = 0;
-        pde.nc = pde.ncu;
-    } else if (pde.model=="ModelD" || pde.model=="modelD") {     
-        pde.wave = 0;
-        pde.nc = (pde.ncu)*(pde.nd+1);
-    } else if (pde.model=="ModelW" || pde.model=="modelW") {
-        pde.tdep = 1;
-        pde.wave = 1;
-        pde.nc = (pde.ncu)*(pde.nd+1);
+    if (useBuiltInAppMetadata(pde)) {
+        validateBuiltInAppMetadata(pde);
+    } else {
+        applyParsedSpecMetadata(pde, spec);
     }
-    pde.ncq = pde.nc - pde.ncu;
-    pde.nch  = pde.ncu;        
-
-    for (int i=0; i<spec.functions.size(); i++) {
-        if (spec.functions[i].name == "VisScalars") pde.nsca = spec.functions[i].outputsize;
-        if (spec.functions[i].name == "VisVectors") pde.nvec = spec.functions[i].outputsize/pde.nd;
-        if (spec.functions[i].name == "VisTensors") pde.nten = spec.functions[i].outputsize/(pde.nd*pde.nd);
-        if (spec.functions[i].name == "QoIboundary") pde.nsurf = spec.functions[i].outputsize;
-        if (spec.functions[i].name == "QoIvolume") pde.nvqoi = spec.functions[i].outputsize;
-    }
+    finalizePDEModelSizes(pde);
   
     return mesh;
 }
@@ -1531,4 +1579,3 @@ inline Mesh initializeParMesh(const InputParams& params, const ParsedSpec& spec,
 #endif
 
 #endif
-

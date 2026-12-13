@@ -1,0 +1,51 @@
+exasimpath = "/path/to/Exasim";
+model = "ModelD";
+modelfile = "n";
+meshfile = "grid.bin";
+xdgfile = "xdg.bin";
+discretization = "hdg";
+platform = "cpu";
+
+builtinmodelID = 6;
+gendatain = 0;
+mpiprocs = 1;
+debugmode = 0;
+runmode = 0;
+modelnumber = 1;
+
+porder = 2;
+pgauss = 4;
+torder = 1;
+nstage = 1;
+
+ncu = 2;
+ncv = 0;
+ncw = 0;
+nsca = 0;
+nvec = 1;
+nten = 1;
+nsurf = 0;
+nvqoi = 0;
+
+NewtonIter = 10;
+NewtonTol = 1e-08;
+GMRESiter = 200;
+GMRESrestart = 50;
+GMREStol = 1e-08;
+preconditioner = 0;
+
+time = 0;
+tau = [1];
+dt = [0];
+physicsparam = [1, 1];
+externalparam = [0, 0];
+
+boundaryconditions = [1, 1, 2];
+boundaryexpressions = ["abs(y-1e-4)<1e-6", "abs(x-0.3492)<1e-6", "abs(y-(1e-4+0.538*(x+0.1101)))<2e-3"];
+curvedboundaries = [0, 0, 0];
+curvedboundaryexprs = ["", "", ""];
+periodicboundaries1 = [];
+periodicexprs1 = [];
+periodicboundaries2 = [];
+periodicexprs2 = [];
+interfaceconditions = [];

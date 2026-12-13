@@ -980,7 +980,7 @@ inline int mkfaceblocks(int*& nm, const int* mf, const int* bcm, int nmf_len, in
 
     for (int i = 0; i < nmf_len - 1; ++i) {
         int nf = mf[i + 1] - mf[i];
-        int* intervals; 
+        int* intervals = nullptr; 
         int nblocks = divide_interval(intervals, nf, ns);
 
         for (int j = 0; j < nblocks; ++j) {
@@ -991,7 +991,8 @@ inline int mkfaceblocks(int*& nm, const int* mf, const int* bcm, int nmf_len, in
             nm[3 * count + 2] = bcm[i];  // boundary code
             count++;
         }
-        free(intervals);
+        if (intervals != nullptr)
+            free(intervals);
     }
 
     return count; 
@@ -1232,7 +1233,10 @@ inline void buildConn(meshstruct& mesh, solstruct& sol, const appstruct& app, co
 
     int hybrid = app.problem[0];
     int mpiprocs = app.comm[1];
-    int coupledinterface = app.problem[28];
+    // Graph inputs leave the legacy scalar flag unset; the selector union
+    // supplies intepartpts for domains that participate in an interaction.
+    const bool graphCoupledPartition = app.szinteractions > 0 && intepartpts != nullptr;
+    int coupledinterface = app.problem[28] > 0 || graphCoupledPartition;
 
     int ne1 = ne;    
     if (mpiprocs>1) {
@@ -1403,8 +1407,11 @@ inline void buildConn(Conn& conn, meshstruct& mesh, solstruct& sol, const appstr
 
     int hybrid = app.problem[0];
     //int mpiprocs = app.comm[1];
-    int mpiprocs = app.ndims[1];
-    int coupledinterface = app.problem[28];
+    int mpiprocs = app.ndims[AppNdims::nd];
+    // Graph inputs leave the legacy scalar flag unset; the selector union
+    // supplies intepartpts for domains that participate in an interaction.
+    const bool graphCoupledPartition = app.szinteractions > 0 && intepartpts != nullptr;
+    int coupledinterface = app.problem[28] > 0 || graphCoupledPartition;
 
     int ne1 = ne;    
     if (mpiprocs>1) {
@@ -1574,4 +1581,3 @@ inline void checkConn(meshstruct& mesh, solstruct& sol, const appstruct& app, co
 }
 
 #endif
-

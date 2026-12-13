@@ -1,10 +1,10 @@
-% Add Exasim to Matlab search path
-cdir = pwd(); ii = strfind(cdir, "Exasim");
-run(cdir(1:(ii+5)) + "/install/setpath.m");
+% Put the Exasim MATLAB frontend on the path. For an installed Exasim use
+% run('<prefix>/share/exasim/matlab/exasim_setup.m') instead.
+run(fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', 'frontends', 'Matlab', 'exasim_setup.m'));
 
 % initialize pde{2} structure and mesh structure
 [pde{2},~] = initializeexasim();
-pde{2}.buildpath = string(pwd());
+pde{2}.modelnumber = 1;   % isolate from pde{1} (build .exasim/models/1, data dataout1)
 
 % Define a PDE model: governing equations, initial solutions, and boundary conditions
 pde{2}.model = "ModelD";          % ModelC, ModelD, ModelW

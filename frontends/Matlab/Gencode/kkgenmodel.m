@@ -4,9 +4,9 @@ if nargin<=1
   id = app.builtinmodelID;
   app.modelnumber = app.builtinmodelID;
   
-  kkdir = app.backendpath + "/Model/BuiltIn/model" + num2str(app.modelnumber);  
-  if ~exist(char(kkdir), 'dir') 
-    mkdir(char(kkdir));
+  kkdir = app.backendpath + "/Model/BuiltIn/model" + num2str(app.modelnumber);    
+  if ~exist(char(kkdir), 'dir')
+      mkdir(char(kkdir));
   end
 
   text = fileread(char(app.backendpath + "/Model/BuiltIn/model.hpp")); 
@@ -125,11 +125,14 @@ else
       error("pde.fbouhdg is not defined");
   end  
   if isfield(pde, 'fint')    
-      ncu12 = pde.ncu12;
+      if isfield(pde,'nfint'), ncu12 = pde.nfint; else, ncu12 = pde.ncu12; end
       if ncu12==0
         ncu12 = 1;
       end              
       f = pde.fint(u, q, wdg, odg, xdg, time, param, uinf, uhg, nlg, tau);
+      if mod(numel(f),ncu12)~=0 || (isfield(pde,'maxinteractioncondition') && pde.maxinteractioncondition > numel(f)/ncu12)
+        error('fint output is incompatible with the generalized interaction conditions.');
+      end
       f = reshape(f,ncu12,[]);
       hdggencodeface("Fint" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir);
       hdggencodeface2("Fintonly" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir);
@@ -138,9 +141,9 @@ else
       hdgnocodeface2("Fintonly" + strn, kkdir);
   end
   if isfield(pde, 'fext')    
-      uext = sym('uext',[pde.ncuext 1]); 
+      uext = sym('uext',[app.ncuext 1]); 
       f = pde.fext(u, q, wdg, odg, xdg, time, param, uinf, uhg, nlg, uext, tau);
-      f = reshape(f,ncuext,[]);
+      f = reshape(f,app.ncuext,[]);
       hdggencodefext("Fext" + strn, f, xdg, udg, odg, wdg, uhg, nlg, uext, tau, uinf, param, time, kkdir);
       hdggencodefext2("Fextonly" + strn, f, xdg, udg, odg, wdg, uhg, nlg, uext, tau, uinf, param, time, kkdir);
   else   
@@ -246,7 +249,7 @@ end
 if isfield(pde, 'fbou')    
     f = pde.fbou(u, q, wdg, odg, xdg, time, param, uinf, uhg, nlg, tau);
     f = reshape(f,ncu,[]);
-    kkgencodeface("Fbou" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir);
+    kkgencodeface("Fbou" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir, true);
 else
     % disp("WARNING: fbou is not defined in the PDE model")
     error("pde.fbou is not defined");
@@ -254,7 +257,7 @@ end
 if isfield(pde, 'ubou')
     f = pde.ubou(u, q, wdg, odg, xdg, time, param, uinf, uhg, nlg, tau);
     f = reshape(f,ncu,[]);
-    kkgencodeface("Ubou" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir);
+    kkgencodeface("Ubou" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir, true);
 else
     % disp("WARNING: ubou is not defined in the PDE model")
     error("pde.ubou is not defined");
@@ -264,6 +267,14 @@ if isfield(pde, 'qoiboundary')
     kkgencodeface("QoIboundary" + strn, f, xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir);
 else
     kknocodeface("QoIboundary" + strn, kkdir);
+end
+if isfield(pde, 'surfacequantities')
+    % Pointwise boundary outputs (heat flux, skin friction, Cp, ...) written to
+    % outbousurf_np*.bin on the ibs boundaries. Same arguments as qoiboundary.
+    f = pde.surfacequantities(u, q, wdg, odg, xdg, time, param, uinf, uhg, nlg, tau);
+    kkgencodeface("SurfaceQuantities" + strn, f(:), xdg, udg, odg, wdg, uhg, nlg, tau, uinf, param, time, kkdir, false, true);
+else
+    kknocodeface("SurfaceQuantities" + strn, kkdir);
 end
 if isfield(pde, 'fhat')    
     f = pde.fhat(u1, q1, wdg1, odg1, xdg, time, param, uinf, uhg, nlg, tau, u2, q2, wdg2, odg2);

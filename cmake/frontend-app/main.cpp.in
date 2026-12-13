@@ -1,0 +1,38 @@
+// Rendered by the Exasim language frontend (cmakecompile) — do not edit.
+// Runs the frontend-generated model as external builtin model ID @MODEL_ID@,
+// using the legacy CLI: exasimapp <nummodels> <datain>/ <dataout>/out
+// Do NOT include <exasim/builtinlibprovider.hpp>: the frontend_model library
+// provides getBuiltInLibraryExasimDriverABI() for ID @MODEL_ID@ and falls
+// through to the installed built-in dispatchers for all other IDs.
+#include <string>
+#include <vector>
+
+#include <exasim/ExasimSolverSetup.hpp>
+
+int main(int argc, char** argv)
+{
+#ifdef HAVE_MPI
+    MPI_Comm comm = MPI_COMM_WORLD;
+#else
+    MPI_Comm comm = MPI_COMM_NULL;
+#endif
+    ExasimSolver solver;
+
+    if (argc > 1 && std::string(argv[1]) == "postprocess") {
+        std::vector<char*> shifted;
+        shifted.push_back(argv[0]);
+        for (int i = 2; i < argc; i++)
+            shifted.push_back(argv[i]);
+        return RunExasimPostprocess(solver, static_cast<int>(shifted.size()), shifted.data(), comm, {@MODEL_ID@});
+    }
+
+    if (argc > 1 && std::string(argv[1]) == "solve") {
+        std::vector<char*> shifted;
+        shifted.push_back(argv[0]);
+        for (int i = 2; i < argc; i++)
+            shifted.push_back(argv[i]);
+        return RunExasimSolver(solver, static_cast<int>(shifted.size()), shifted.data(), comm, {@MODEL_ID@});
+    }
+
+    return RunExasimSolver(solver, argc, argv, comm, {@MODEL_ID@});
+}

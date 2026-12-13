@@ -1,6 +1,6 @@
-% Add Exasim to Matlab search path
-cdir = pwd(); ii = strfind(cdir, "Exasim");
-run(cdir(1:(ii+5)) + "/install/setpath.m");
+% Put the Exasim MATLAB frontend on the path. For an installed Exasim use
+% run('<prefix>/share/exasim/matlab/exasim_setup.m') instead.
+run(fullfile(fileparts(mfilename('fullpath')), '..', '..', '..', 'frontends', 'Matlab', 'exasim_setup.m'));
 
 % initialize pde structure and mesh structure
 [pde,mesh] = initializeexasim();
@@ -70,7 +70,7 @@ pde.Cxxpreprocessing = 0;
 kkgencode(pde);
 compilerstr = cmakecompile(pde); % use cmake to compile C++ source codes 
 runstr = runcode(pde, 1); % run C++ code
-sol = fetchsolution(pde,master,dmd, pde.buildpath + "/dataout");
+sol = fetchsolution(pde,master,dmd, pde.datapath + "/dataout");
 
 npe2 = size(mesh2d.dgnodes,1);
 ne2 = size(mesh2d.dgnodes,3);

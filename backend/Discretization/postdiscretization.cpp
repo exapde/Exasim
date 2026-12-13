@@ -8,9 +8,9 @@
 #include "connectivity.cpp"
 #include "readbinaryfiles.cpp"
 #include "setstructs.cpp"
-#include "residual.cpp"
-#include "matvec.cpp"
-#include "qoicalculation.cpp"
+#include "residual.hpp"  // unified (U)
+#include "matvec.hpp"  // unified (U)
+#include "qoicalculation.hpp"  // unified templated QoI (non-templated callers instantiate <AbiAdapter>)
 
 // Both CPU and GPU constructor
 CDiscretization::CDiscretization(string filein, string fileout, string exasimpath, Int mpiprocs, Int mpirank, 
@@ -42,8 +42,8 @@ CDiscretization::CDiscretization(string filein, string fileout, string exasimpat
             hsol, hres, happ, hmaster, hmesh, htmp, hcommon);                
         app.read_uh = happ.read_uh;
         if (common.spatialScheme > 0)  { // HDG        
-          TemplateMalloc(&mesh.bf, hcommon.nfe*hcommon.ne, 0);
-          for (int i=0; i<hcommon.nfe*hcommon.ne; i++) mesh.bf[i] = hmesh.bf[i];   
+          TemplateMalloc(&mesh.bf, hcommon.meshsizes.nfe*hcommon.meshsizes.ne, 0);
+          for (int i=0; i<hcommon.meshsizes.nfe*hcommon.meshsizes.ne; i++) mesh.bf[i] = hmesh.bf[i];   
         }
 
        // copy hsol.xcg to sol.xcg for paraview visualization
@@ -67,11 +67,11 @@ CDiscretization::CDiscretization(string filein, string fileout, string exasimpat
                 mpiprocs, mpirank, fileoffset, omprank);    
     }
     common.read_uh = app.read_uh;
-    if (nsca > 0) common.nsca = nsca;
-    if (nvec > 0) common.nvec = nvec;
-    if (nten > 0) common.nten = nten;
-    if (nsurf > 0) common.nsurf = nsurf;
-    if (nvqoi > 0) common.nvqoi = nvqoi;     
+    if (nsca > 0) common.qoiparams.nsca = nsca;
+    if (nvec > 0) common.qoiparams.nvec = nvec;
+    if (nten > 0) common.qoiparams.nten = nten;
+    if (nsurf > 0) common.qoiparams.nsurf = nsurf;
+    if (nvqoi > 0) common.qoiparams.nvqoi = nvqoi;     
 
     // compute the geometry quantities
     if (common.mpiRank==0) printf("start compGeometry... \n");
@@ -86,20 +86,23 @@ CDiscretization::CDiscretization(string filein, string fileout, string exasimpat
     }
     
     // moved from InitSolution to here
-    if ((common.ncq>0) && (common.wave==0) && (common.spatialScheme == 0)) evalQSer(backend); 
+    if ((common.components.ncq>0) && (common.timeparams.wave==0) && (common.spatialScheme == 0)) {
+        GetUhat<exasim::detail::AbiAdapter>(sol, res, app, master, mesh, tmp, common, common.cublasHandle, 0, common.meshsizes.nbf, backend);
+        GetQ(sol, res, app, master, mesh, tmp, common, common.cublasHandle, 0, common.meshsizes.nbe, 0, common.meshsizes.nbf, backend);
+    } 
     
     if (common.spatialScheme > 0)  { // HDG
-      Int neb = common.neb; // maximum number of elements per block
-      Int npe = common.npe; // number of nodes on master element
-      Int npf = common.npf; // number of nodes on master face
-      Int nfe = common.nfe; // number of faces on master element
-      Int ne = common.ne; // number of elements in this subdomain
-      Int nf = common.nf; // number of faces in this subdomain
-      Int ncx = common.ncx; // number of compoments of (xdg)
-      Int nc = common.nc; // number of compoments of (u, q)
-      Int ncu = common.ncu; // number of compoments of (u)
-      Int ncq = common.ncq; // number of compoments of (q)      
-      Int nbe = common.nbe; // number of blocks for elements
+      Int neb = common.meshsizes.neb; // maximum number of elements per block
+      Int npe = common.grid.npe; // number of nodes on master element
+      Int npf = common.grid.npf; // number of nodes on master face
+      Int nfe = common.meshsizes.nfe; // number of faces on master element
+      Int ne = common.meshsizes.ne; // number of elements in this subdomain
+      Int nf = common.meshsizes.nf; // number of faces in this subdomain
+      Int ncx = common.components.ncx; // number of compoments of (xdg)
+      Int nc = common.components.nc; // number of compoments of (u, q)
+      Int ncu = common.components.ncu; // number of compoments of (u)
+      Int ncq = common.components.ncq; // number of compoments of (q)      
+      Int nbe = common.meshsizes.nbe; // number of blocks for elements
       int ncu12 = common.szinterfacefluxmap;
       
       if (common.mpiRank==0) 
@@ -111,7 +114,7 @@ CDiscretization::CDiscretization(string filein, string fileout, string exasimpat
         if (mesh.bf[i] > 0) nboufaces++;
         maxbc = max(maxbc, mesh.bf[i]);
       }
-      common.maxnbc = maxbc;      
+      common.meshsizes.maxnbc = maxbc;      
                                       
       // compute uhat by getting u on faces
       if (!common.read_uh){
@@ -120,14 +123,14 @@ CDiscretization::CDiscretization(string filein, string fileout, string exasimpat
           GetFaceNodes(sol.uh, sol.udg, mesh.f2e, mesh.perm, npf, ncu, npe, nc, nf);
       }
 
-      if (common.ncq > 0) {                
+      if (common.components.ncq > 0) {                
         qEquation(sol, res, app, master, mesh, tmp, common, backend);      
 
         if (common.mpiRank==0) 
           printf("Finish qEquation ... \n");        
 
         // compute the flux q = -nabla u and store it in sol.udg
-        if (common.wave == 0 && sol.szudg != npe*nc*ne) {
+        if (common.timeparams.wave == 0 && sol.szudg != npe*nc*ne) {
             hdgGetQ(sol.udg, sol.uh, sol, res, mesh, tmp, common, backend);
             if (common.mpiRank==0) printf("Finish hdgGetQ ... \n");     
         }        
@@ -135,7 +138,7 @@ CDiscretization::CDiscretization(string filein, string fileout, string exasimpat
     }
 
     if (common.mpiRank==0) {
-      if (common.debugMode==1) {
+      if (common.outputparams.debugMode==1) {
         common.printinfo();
         app.printinfo();
         res.printinfo();
@@ -199,356 +202,30 @@ void CDiscretization::compMassInverse(Int backend) {
     ComputeMinv(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);    
 }
 
-void CDiscretization::hdgAssembleLinearSystem(dstype *b, Int backend)
-{
-    int n = common.npe*common.ncu;
-    int m = common.npf*common.nfe*common.ncu;
-    int ne = common.ne1;
-
-    ArraySetValue(res.H, zero, m*m*ne);
-    ArraySetValue(res.Rh, zero, m*ne);
-    ArraySetValue(res.Ru, zero, n*ne);
-    ArraySetValue(res.F, zero, n*m*ne);    
-
-#ifdef HAVE_MPI     
-    hdgAssembleLinearSystemMPI(b, sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);    
-#else    
-    uEquationHDG(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);    
-    hdgAssembleRHS(b, res.Rh, mesh, common);
-#endif
-
-    if (common.preconditioner==0) {
-      // fix bug here: tmp.tempn is not enough memory to store ncu*npf*ncu*npf*nf 
-      hdgBlockJacobi(res.K, res.H, res, mesh, tmp, common, common.cublasHandle, backend);      
-    }
-    else if (common.preconditioner==1) {
-      hdgElementalAdditiveSchwarz(res.K, res.H, res, mesh, tmp, common, common.cublasHandle, backend);      
-    }
-    else if (common.preconditioner==2) {
-      hdgBlockILU0(res.K, res.H, res, mesh, tmp, common, common.cublasHandle, backend);
-    }
-        
-//     if (common.preconditioner==0) {
-//       // assemble block Jacobi matrix from res.H using the FIRST elements in mesh.f2e
-//       BlockJacobi(res.K, res.H, mesh.f2e, npf, nfe, ncu, common.nf);
-// 
-//       // assemble block Jacobi matrix from res.H using the SECOND elements in mesh.f2e
-//       BlockJacobi(res.K, res.H, mesh.f2e, mesh.elemcon, npf, nfe, ncu, common.nf0);    
-// 
-//       // inverse block Jacobi matrix
-//       //Inverse(handle, res.K, tmp.tempn, res.ipiv, ncf, common.nf, backend); // fix bug here
-//       for (Int j=0; j<common.nbf; j++) {      
-//         Int f1 = common.fblks[3*j]-1;
-//         Int f2 = common.fblks[3*j+1];                  
-//         Inverse(common.cublasHandle, &res.K[ncf*ncf*f1], tmp.tempn, res.ipiv, ncf, f2-f1, backend); 
-//       }          
-//     }
-//     else if (common.preconditioner==1) { 
-//       ArrayCopy(res.K, res.H, ncf*nfe*ncf*nfe*common.ne); 
-//       ElementalAdditiveSchwarz(res.K, res.H, mesh.f2e, mesh.elemcon, npf, nfe, ncu, common.nf);       
-// 
-//       for (Int j=0; j<common.nbe; j++) {              
-//         Int e1 = common.eblks[3*j]-1;
-//         Int e2 = common.eblks[3*j+1];          
-//         Inverse(common.cublasHandle, &res.K[ncf*common.nfe*ncf*common.nfe*e1], tmp.tempn, res.ipiv, ncf*nfe, e2-e1, backend); 
-//       }          
-//     }
-//     else if (common.preconditioner==2) { // Block ILU0
-//       //hdgBlockILU0(res.K, res.H, res, mesh, tmp, common, common.cublasHandle, backend);
-//       Int nfse = common.nfse; // number of faces in each superelement
-//       Int nse  = common.nse;  // number of superelements
-//       Int N = nse*ncf*ncf;  
-// 
-//       AssembleBlockILU0(res.K, res.H, mesh.f2e, mesh.elemcon, mesh.face, mesh.row_ptr, mesh.col_ind, npf, nfe, ncu, nfse, nse);
-// 
-//       for (int i = 0; i < nfse; ++i) {
-//           int diag_idx = common.ind_ii[i];
-// 
-//           // Invert all diagonal blocks at diag_idx, in-place (batched)
-//           double *diag_blocks = &res.K[diag_idx * N];
-//           Inverse(common.cublasHandle, diag_blocks, tmp.tempn, res.ipiv, ncf, nse, backend); 
-// 
-//           int nj = common.num_ji[i];
-//           for (int j = 0; j < nj; ++j) {
-//               int idx_ji = common.ind_ji[j + i * nj];
-// 
-//               // Multiply all nse blocks: block_ji = block_ji * block_diag, in-place
-//               double *block_ji = &res.K[idx_ji * N];
-//               PGEMNMStridedBached(common.cublasHandle, ncf, 1, ncf, one, block_ji, ncf, diag_blocks, ncf, zero, tmp.tempn, ncf, nse, backend);             
-//               ArrayCopy(block_ji, tmp.tempn, N);
-// 
-//               int nl = common.num_jl[j + i * nj];
-//               for (int l = 0; l < nl; ++l) {
-//                   int idx_jl = common.ind_jl[l + j * nl + i * nj * nl];
-//                   int idx_il = common.ind_il[l + j * nl + i * nj * nl];
-// 
-//                   double *block_jl = &res.K[idx_jl * N];
-//                   double *block_il = &res.K[idx_il * N];
-//                   PGEMNMStridedBached(common.cublasHandle, ncf, 1, ncf, minusone, block_ji, ncf, block_il, ncf, one, block_jl, ncf, nse, backend);                             
-//               }
-//           }
-//       }      
-//     }    
-}
-
-void CDiscretization::hdgAssembleResidual(dstype *b, Int backend)
-{
-    int n = common.npe*common.ncu;
-    int m = common.npf*common.nfe*common.ncu;
-    int ne = common.ne1;
-    ArraySetValue(res.Rh, zero, m*ne);
-    ArraySetValue(res.Ru, zero, n*ne);
-
-#ifdef HAVE_MPI     
-    hdgAssembleResidualMPI(b, sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);    
-#else    
-    // b, K, H, F, Ru    
-    ResidualHDG(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);
-    //uEquationHDG(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);
-    hdgAssembleRHS(b, res.Rh, mesh, common);      
-#endif
-}
+// (hdgAssembleLinearSystem / hdgAssembleResidual moved to CAssembler -- see assembler.cpp)
 
 // residual evaluation
-void CDiscretization::evalResidual(Int backend)
-{
-    // compute the residual vector
-    Residual(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);
-}
+// (evalResidual / evalQ / evalQSer / evalAVfield / updateUDG / updateU moved to CResidual -- see residualeval.cpp)
 
-// residual evaluation
-void CDiscretization::evalResidual(dstype* Ru, dstype* u, Int backend)
-{ 
-    // insert u into udg
-    ArrayInsert(sol.udg, u, common.npe, common.nc, common.ne, 0, common.npe, 
-            0, common.ncu, 0, common.ne1);  
-
-    // compute the residual vector R(u)
-    Residual(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);
-
-    // copy the residual vector to Ru
-    ArrayCopy(Ru, res.Ru, common.ndof1);
-}
-
-// q evaluation
-void CDiscretization::evalQ(Int backend)
-{
-    // compute the flux q
-    ComputeQ(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);
-}
-
-void CDiscretization::evalQSer(Int backend)
-{
-    // compute the flux q    
-    GetUhat(sol, res, app, master, mesh, tmp, common, common.cublasHandle, 0, common.nbf, backend);        
-    GetQ(sol, res, app, master, mesh, tmp, common, common.cublasHandle, 0, common.nbe, 0, common.nbf, backend);        
-}
-
-void CDiscretization::evalQ(dstype* q, dstype* u, Int backend)
-{
-    // insert u into udg
-    ArrayInsert(sol.udg, u, common.npe, common.nc, common.ne, 0, common.npe, 
-            0, common.ncu, 0, common.ne1);
-
-    // compute the flux q
-    ComputeQ(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);
-
-    // get q from udg
-    ArrayExtract(q, sol.udg, common.npe, common.nc, common.ne, 0, common.npe, 
-            common.ncu, common.ncu+common.ncq, 0, common.ne1);
-}
-
-// matrix-vector product
-void CDiscretization::evalMatVec(dstype* Jv, dstype* v, dstype* u, dstype* Ru, Int backend)
-{    
-    MatVec(Jv, sol, res, app, master, mesh, tmp, common, common.cublasHandle, v, u, Ru, backend); 
-}
-
-// matrix-vector product
-void CDiscretization::evalMatVec(dstype* Jv, dstype* v, dstype* u, dstype* Ru, Int spatialScheme, Int backend)
-{    
-    if (spatialScheme == 0) {// LDG
-      MatVec(Jv, sol, res, app, master, mesh, tmp, common, common.cublasHandle, v, u, Ru, backend); 
-    }
-    else if (spatialScheme == 1) { // HDG  
-      hdgMatVec(Jv, res.H, v, res.Rh, res.Rq, res, app, mesh, common, tmp, common.cublasHandle, backend);
-    }
-}
-
-void CDiscretization::updateUDG(dstype* u, Int backend)
-{
-    // insert u into udg
-    ArrayInsert(sol.udg, u, common.npe, common.nc, common.ne, 0, common.npe, 
-            0, common.ncu, 0, common.ne1);
-
-    if (common.ncq>0)
-        // compute the flux q
-        ComputeQ(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);
-}
-
-void CDiscretization::updateU(dstype* u, Int backend)
-{
-    // insert u into udg
-    ArrayInsert(sol.udg, u, common.npe, common.nc, common.ne, 0, common.npe, 
-            0, common.ncu, 0, common.ne1);
-}
-
-void CDiscretization::evalAVfield(dstype* avField, dstype* u, Int backend)
-{
-    // insert u into udg
-    ArrayInsert(sol.udg, u, common.npe, common.nc, common.ne, 0, common.npe, 
-            0, common.ncu, 0, common.ne);
-    
-    // compute the flux q
-    if (common.ncq>0)        
-        ComputeQ(sol, res, app, master, mesh, tmp, common, common.cublasHandle, backend);
-
-    // compute the av field
-    AvfieldDriver(avField, sol.xdg, sol.udg, sol.odg, sol.wdg, mesh, master, app, sol, tmp, common, backend);    
-}
-
-void CDiscretization::evalAVfield(dstype* avField, Int backend)
-{    
-    
-#ifdef  HAVE_MPI    
-    Int bsz = common.npe*common.nc;
-    Int nudg = common.npe*common.nc;
-    Int n;
-    
-    /* copy some portion of u to buffsend */
-    //for (n=0; n<common.nelemsend; n++)         
-    //    ArrayCopy(&tmp.buffsend[bsz*n], &sol.udg[nudg*common.elemsend[n]], bsz, backend);           
-    GetArrayAtIndex(tmp.buffsend, sol.udg, mesh.elemsendudg, bsz*common.nelemsend);
-
-#ifdef HAVE_CUDA
-    cudaDeviceSynchronize();
-#endif
-
-#ifdef HAVE_HIP
-    hipDeviceSynchronize();
-#endif
-    
-    /* non-blocking send */
-    Int neighbor, nsend, psend = 0, request_counter = 0;
-    for (n=0; n<common.nnbsd; n++) {
-        neighbor = common.nbsd[n];
-        nsend = common.elemsendpts[n]*bsz;
-        if (nsend>0) {
-            MPI_Isend(&tmp.buffsend[psend], nsend, MPI_DOUBLE, neighbor, 0,
-                   EXASIM_COMM_LOCAL, &common.requests[request_counter]);
-            psend += nsend;
-            request_counter += 1;
-        }
-    }
-
-    /* non-blocking receive */
-    Int nrecv, precv = 0;
-    for (n=0; n<common.nnbsd; n++) {
-        neighbor = common.nbsd[n];
-        nrecv = common.elemrecvpts[n]*bsz;
-        if (nrecv>0) {
-            MPI_Irecv(&tmp.buffrecv[precv], nrecv, MPI_DOUBLE, neighbor, 0,
-                   EXASIM_COMM_LOCAL, &common.requests[request_counter]);
-            precv += nrecv;
-            request_counter += 1;
-        }
-    }
-
-    // non-blocking receive solutions on exterior and outer elements from neighbors
-    /* wait until all send and receive operations are completely done */
-    MPI_Waitall(request_counter, common.requests, common.statuses);
-
-    /* copy buffrecv to udg */
-    //for (n=0; n<common.nelemrecv; n++) 
-    //    ArrayCopy(&sol.udg[nudg*common.elemrecv[n]], &tmp.buffrecv[bsz*n], bsz, backend);        
-    PutArrayAtIndex(sol.udg, tmp.buffrecv, mesh.elemrecvudg, bsz*common.nelemrecv);
-#endif
-  
-    // compute the av field
-    AvfieldDriver(avField, sol.xdg, sol.udg, sol.odg, sol.wdg, mesh, master, app, sol, tmp, common, backend);           
-}
-
-void CDiscretization::evalOutput(dstype* output, Int backend)
-{
-#ifdef  HAVE_MPI    
-    Int bsz = common.npe*common.nc;
-    Int nudg = common.npe*common.nc;
-    Int n;
-    
-    /* copy some portion of u to buffsend */
-    GetArrayAtIndex(tmp.buffsend, sol.udg, mesh.elemsendudg, bsz*common.nelemsend);
-
-#ifdef HAVE_CUDA
-    cudaDeviceSynchronize();
-#endif
-
-#ifdef HAVE_HIP
-    hipDeviceSynchronize();
-#endif
-    
-    /* non-blocking send */
-    Int neighbor, nsend, psend = 0, request_counter = 0;
-    for (n=0; n<common.nnbsd; n++) {
-        neighbor = common.nbsd[n];
-        nsend = common.elemsendpts[n]*bsz;
-        if (nsend>0) {
-            MPI_Isend(&tmp.buffsend[psend], nsend, MPI_DOUBLE, neighbor, 0,
-                   EXASIM_COMM_LOCAL, &common.requests[request_counter]);
-            psend += nsend;
-            request_counter += 1;
-        }
-    }
-
-    /* non-blocking receive */
-    Int nrecv, precv = 0;
-    for (n=0; n<common.nnbsd; n++) {
-        neighbor = common.nbsd[n];
-        nrecv = common.elemrecvpts[n]*bsz;
-        if (nrecv>0) {
-            MPI_Irecv(&tmp.buffrecv[precv], nrecv, MPI_DOUBLE, neighbor, 0,
-                   EXASIM_COMM_LOCAL, &common.requests[request_counter]);
-            precv += nrecv;
-            request_counter += 1;
-        }
-    }
-
-    // non-blocking receive solutions on exterior and outer elements from neighbors
-    /* wait until all send and receive operations are completely done */
-    MPI_Waitall(request_counter, common.requests, common.statuses);
-        
-    /* copy buffrecv to udg */
-    PutArrayAtIndex(sol.udg, tmp.buffrecv, mesh.elemrecvudg, bsz*common.nelemrecv);
-#endif
-            
-    // compute the output field
-    OutputDriver(output, sol.xdg, sol.udg, sol.odg, sol.wdg, mesh, master, app, sol, tmp, common, backend);    
-//     void OutputDriver(dstype *f, dstype *xg, dstype *udg, dstype *odg, dstype *wdg, meshstruct &mesh, 
-//         masterstruct &master, appstruct &app, solstruct &sol, tempstruct &temp, 
-//         commonstruct &common, Int nge, Int e1, Int e2, Int backend)
-
-}
+// evalOutput re-homed to CSolution (S4).
 
 
-void CDiscretization::evalMonitor(dstype* output,  dstype* udg, dstype* wdg, Int nc, Int backend)
-{
-    // compute the output field
-    MonitorDriver(output, nc, sol.xdg, udg, sol.odg, wdg, mesh, master, app, sol, tmp, common, backend);    
-}
+// evalMonitor re-homed to CSolution (S4).
 
 void CDiscretization::DG2CG(dstype* ucg, dstype* udg, dstype *utm, Int ncucg, Int ncudg, Int ncu, Int backend)
 {
     for (Int i=0; i<ncu; i++) {
         // extract the ith component of udg and store it in utm
-        ArrayExtract(utm, udg, common.npe, ncudg, common.ne, 0, common.npe, i, i+1, 0, common.ne);
+        ArrayExtract(utm, udg, common.grid.npe, ncudg, common.meshsizes.ne, 0, common.grid.npe, i, i+1, 0, common.meshsizes.ne);
         
         // make it a CG field and store in res.Ru
-        ArrayDG2CG(res.Ru, utm, mesh.cgent2dgent, mesh.rowent2elem, common.ndofucg);
+        ArrayDG2CG(res.Ru, utm, mesh.cgent2dgent, mesh.rowent2elem, common.sizes.ndofucg);
         
         // convert CG field to DG field
-        GetArrayAtIndex(utm, res.Ru, mesh.cgelcon, common.npe*common.ne);
+        GetArrayAtIndex(utm, res.Ru, mesh.cgelcon, common.grid.npe*common.meshsizes.ne);
         
         // insert utm into ucg
-        ArrayInsert(ucg, utm, common.npe, ncucg, common.ne, 0, common.npe, i, i+1, 0, common.ne);
+        ArrayInsert(ucg, utm, common.grid.npe, ncucg, common.meshsizes.ne, 0, common.grid.npe, i, i+1, 0, common.meshsizes.ne);
     }
 }
 
@@ -556,16 +233,16 @@ void CDiscretization::DG2CG2(dstype* ucg, dstype* udg, dstype *utm, Int ncucg, I
 {
     for (Int i=0; i<ncu; i++) {
         // extract the ith component of udg and store it in utm
-        ArrayExtract(utm, udg, common.npe, ncudg, common.ne, 0, common.npe, i, i+1, 0, common.ne);
+        ArrayExtract(utm, udg, common.grid.npe, ncudg, common.meshsizes.ne, 0, common.grid.npe, i, i+1, 0, common.meshsizes.ne);
 
         // make it a CG field and store in res.Ru
-        ArrayDG2CG2(res.Ru, utm, mesh.colent2elem, mesh.rowent2elem, common.ndofucg, common.npe);
+        ArrayDG2CG2(res.Ru, utm, mesh.colent2elem, mesh.rowent2elem, common.sizes.ndofucg, common.grid.npe);
         
         // convert CG field to DG field
-        GetArrayAtIndex(utm, res.Ru, mesh.cgelcon, common.npe*common.ne);
+        GetArrayAtIndex(utm, res.Ru, mesh.cgelcon, common.grid.npe*common.meshsizes.ne);
         
         // insert utm into ucg
-        ArrayInsert(ucg, utm, common.npe, ncucg, common.ne, 0, common.npe, i, i+1, 0, common.ne);
+        ArrayInsert(ucg, utm, common.grid.npe, ncucg, common.meshsizes.ne, 0, common.grid.npe, i, i+1, 0, common.meshsizes.ne);
     }
 }
 
@@ -573,20 +250,20 @@ void CDiscretization::DG2CG3(dstype* ucg, dstype* udg, dstype *utm, Int ncucg, I
 {
     for (Int i=0; i<ncu; i++) {
         // extract the ith component of udg and store it in utm
-        ArrayExtract(utm, udg, common.npe, ncudg, common.ne, 0, common.npe, i, i+1, 0, common.ne);
+        ArrayExtract(utm, udg, common.grid.npe, ncudg, common.meshsizes.ne, 0, common.grid.npe, i, i+1, 0, common.meshsizes.ne);
         
         // make it a CG field and store in res.Ru
-        ArrayDG2CG(&ucg[i*common.ndofucg], utm, mesh.cgent2dgent, mesh.rowent2elem, common.ndofucg);
+        ArrayDG2CG(&ucg[i*common.sizes.ndofucg], utm, mesh.cgent2dgent, mesh.rowent2elem, common.sizes.ndofucg);
     }
 }
 
 Int CDiscretization::getFacesOnInterface(Int **faces, const Int boundarycondition)
 {
-    int nintfaces = getinterfacefaces(mesh.bf, common.nfe, common.ne1, boundarycondition);
+    int nintfaces = getinterfacefaces(mesh.bf, common.meshsizes.nfe, common.meshsizes.ne1, boundarycondition);
     int *intfaces = nullptr; 
     TemplateMalloc(&intfaces, nintfaces, 0);
 
-    getinterfacefaces(intfaces, mesh.bf, common.nfe, common.ne1, boundarycondition, nintfaces);
+    getinterfacefaces(intfaces, mesh.bf, common.meshsizes.nfe, common.meshsizes.ne1, boundarycondition, nintfaces);
 
     TemplateMalloc(faces, nintfaces, common.backend);
     TemplateCopytoDevice(*faces, intfaces, nintfaces, common.backend);                           
@@ -599,40 +276,40 @@ Int CDiscretization::getFacesOnInterface(Int **faces, const Int boundaryconditio
 void CDiscretization::getDGNodesOnInterface(dstype* xdgint, const Int* faces, const Int nfaces)
 {
     // npf * nfaces * ncx
-    GetBoudaryNodes(xdgint, sol.xdg, faces, mesh.perm, common.nfe, 
-                  common.npf, common.npe, common.ncx, common.ncx, nfaces);
+    GetBoudaryNodes(xdgint, sol.xdg, faces, mesh.perm, common.meshsizes.nfe, 
+                  common.grid.npf, common.grid.npe, common.components.ncx, common.components.ncx, nfaces);
 }
 
 void CDiscretization::getUDGOnInterface(dstype* udgint, const Int* faces, const Int nfaces)
 {
-    GetBoudaryNodes(udgint, sol.udg, faces, mesh.perm, common.nfe, 
-                  common.npf, common.npe, common.nc, common.nc, nfaces);
+    GetBoudaryNodes(udgint, sol.udg, faces, mesh.perm, common.meshsizes.nfe, 
+                  common.grid.npf, common.grid.npe, common.components.nc, common.components.nc, nfaces);
 }
 
 void CDiscretization::getWDGOnInterface(dstype* wdgint, const Int* faces, const Int nfaces)
 {
-    GetBoudaryNodes(wdgint, sol.wdg, faces, mesh.perm, common.nfe, 
-                  common.npf, common.npe, common.ncw, common.ncw, nfaces);
+    GetBoudaryNodes(wdgint, sol.wdg, faces, mesh.perm, common.meshsizes.nfe, 
+                  common.grid.npf, common.grid.npe, common.components.ncw, common.components.ncw, nfaces);
 }
 
 void CDiscretization::getODGOnInterface(dstype* odgint, const Int* faces, const Int nfaces)
 {
-    GetBoudaryNodes(odgint, sol.odg, faces, mesh.perm, common.nfe, 
-                  common.npf, common.npe, common.nco, common.nco, nfaces);
+    GetBoudaryNodes(odgint, sol.odg, faces, mesh.perm, common.meshsizes.nfe, 
+                  common.grid.npf, common.grid.npe, common.components.nco, common.components.nco, nfaces);
 }
 
 void CDiscretization::getUHATOnInterface(dstype* uhint, const Int* faces, const Int nfaces)
 {
-    GetBoudaryNodes(uhint, sol.uh, faces, mesh.elemcon, common.nfe, 
-                  common.npf, common.ncu, nfaces);
+    GetBoudaryNodes(uhint, sol.uh, faces, mesh.elemcon, common.meshsizes.nfe, 
+                  common.grid.npf, common.components.ncu, nfaces);
 }
 
 void CDiscretization::getNormalVectorOnInterface(dstype* nlint, dstype* xdgint, const Int nfaces)
 {  
-    Int nd = common.nd; 
-    Int npf = common.npf; 
+    Int nd = common.grid.nd; 
+    Int npf = common.grid.npf; 
     Int nn = npf*nfaces; 
-    Int ncx = common.ncx;    
+    Int ncx = common.components.ncx;    
     Int n2 = 0;    // jac
     Int n3 = nn;   // Jg
   
@@ -652,16 +329,16 @@ void CDiscretization::getNormalVectorOnInterface(dstype* nlint, dstype* xdgint, 
 
 void CDiscretization::getFieldsAtGaussPointsOnInterface(dstype* xdggint, dstype* xdgint, const Int nfaces, const Int ncx)
 {
-    Node2Gauss(common.cublasHandle, xdggint, xdgint, master.shapfgt, common.ngf, common.npf, nfaces*ncx, common.backend);    
+    Node2Gauss(common.cublasHandle, xdggint, xdgint, master.shapfgt, common.grid.ngf, common.grid.npf, nfaces*ncx, common.backend);    
 }
 
 void CDiscretization::getInterfaceFluxesAtNodalPoints(dstype *flux, dstype* xdgint, dstype* nlint, const Int* faces, const Int nfaces)  
 {    
-    Int npf = common.npf;
+    Int npf = common.grid.npf;
     dstype *udgint = &tmp.tempn[0]; // reuse tempg for udgint
-    dstype *odgint = &tmp.tempn[npf * nfaces * common.nc];
-    dstype *wdgint = &tmp.tempn[npf * nfaces * common.nc + npf * nfaces * common.nco];
-    dstype *uhint = &tmp.tempn[npf * nfaces * common.nc + npf * nfaces * common.nco + npf * nfaces * common.ncw];
+    dstype *odgint = &tmp.tempn[npf * nfaces * common.components.nc];
+    dstype *wdgint = &tmp.tempn[npf * nfaces * common.components.nc + npf * nfaces * common.components.nco];
+    dstype *uhint = &tmp.tempn[npf * nfaces * common.components.nc + npf * nfaces * common.components.nco + npf * nfaces * common.components.ncw];
     
     this->getUDGOnInterface(udgint, faces, nfaces);
     this->getODGOnInterface(odgint, faces, nfaces);
@@ -674,13 +351,13 @@ void CDiscretization::getInterfaceFluxesAtNodalPoints(dstype *flux, dstype* xdgi
 
 void CDiscretization::getInterfaceFluxesAtGaussPoints(dstype *flux, dstype* xdggint, dstype* nlgint, const Int* faces, const Int nfaces)  
 {    
-    Int npf = common.npf;
-    Int ngf = common.ngf;
+    Int npf = common.grid.npf;
+    Int ngf = common.grid.ngf;
 
     dstype *udgint = &tmp.tempn[0]; // reuse tempg for udgint
-    dstype *odgint = &tmp.tempn[npf * nfaces * common.nc];
-    dstype *wdgint = &tmp.tempn[npf * nfaces * common.nc + npf * nfaces * common.nco];
-    dstype *uhint = &tmp.tempn[npf * nfaces * common.nc + npf * nfaces * common.nco + npf * nfaces * common.ncw];
+    dstype *odgint = &tmp.tempn[npf * nfaces * common.components.nc];
+    dstype *wdgint = &tmp.tempn[npf * nfaces * common.components.nc + npf * nfaces * common.components.nco];
+    dstype *uhint = &tmp.tempn[npf * nfaces * common.components.nc + npf * nfaces * common.components.nco + npf * nfaces * common.components.ncw];
     
     this->getUDGOnInterface(udgint, faces, nfaces);
     this->getODGOnInterface(odgint, faces, nfaces);
@@ -688,14 +365,14 @@ void CDiscretization::getInterfaceFluxesAtGaussPoints(dstype *flux, dstype* xdgg
     this->getUHATOnInterface(uhint, faces, nfaces);
 
     dstype *udggint = &tmp.tempg[0]; // reuse tempg2 for udggint
-    dstype *odggint = &tmp.tempg[ngf * nfaces * common.nc];
-    dstype *wdggint = &tmp.tempg[ngf * nfaces * (common.nc + common.nco)];
-    dstype *uhgint = &tmp.tempg[ngf * nfaces * (common.nc + common.nco + common.ncw)];
+    dstype *odggint = &tmp.tempg[ngf * nfaces * common.components.nc];
+    dstype *wdggint = &tmp.tempg[ngf * nfaces * (common.components.nc + common.components.nco)];
+    dstype *uhgint = &tmp.tempg[ngf * nfaces * (common.components.nc + common.components.nco + common.components.ncw)];
 
-    this->getFieldsAtGaussPointsOnInterface(udggint, udgint, nfaces, common.ncu);
-    this->getFieldsAtGaussPointsOnInterface(odggint, odgint, nfaces, common.nco);
-    this->getFieldsAtGaussPointsOnInterface(wdggint, wdgint, nfaces, common.ncw);
-    this->getFieldsAtGaussPointsOnInterface(uhgint, uhint, nfaces, common.ncu);
+    this->getFieldsAtGaussPointsOnInterface(udggint, udgint, nfaces, common.components.ncu);
+    this->getFieldsAtGaussPointsOnInterface(odggint, odgint, nfaces, common.components.nco);
+    this->getFieldsAtGaussPointsOnInterface(wdggint, wdgint, nfaces, common.components.ncw);
+    this->getFieldsAtGaussPointsOnInterface(uhgint, uhint, nfaces, common.components.ncu);
     
     FintDriver(flux, xdggint, udggint, odggint, wdggint, uhgint, nlgint, mesh, 
         master, app, sol, tmp, common, nfaces*ngf, 1, common.backend);        
@@ -703,37 +380,47 @@ void CDiscretization::getInterfaceFluxesAtGaussPoints(dstype *flux, dstype* xdgg
 
 void CDiscretization::computeAverageSolutionsOnBoundary() 
 {   
-    if ( common.saveSolBouFreq>0 ) {
-        for (Int j=0; j<common.nbf; j++) {
+    if ( common.outputparams.saveSolBouFreq>0 ) {
+        // The selected face blocks are concatenated (like the outbou* files): block data goes at
+        // the running offset `off` (face nodes so far), and ONE sample counter per array sits at
+        // the end, after all ndofbou nodes -- blocks of different sizes must not overlap.
+        Int npf = common.grid.npf; // number of nodes on master face
+        Int npe = common.grid.npe; // number of nodes on master element
+        Int nc = common.components.nc; // number of compoments of (u, q, p)
+        Int ncu = common.components.ncu;
+        Int ncw = common.components.ncw;
+        Int ndofbou = common.sizes.ndofbou;
+        Int off = 0;
+        for (Int j=0; j<common.meshsizes.nbf; j++) {
             Int ib = common.fblks[3*j+2];            
-            if (ib == common.ibs) {     
+            if (common.qoiparams.isSaveBoundary(ib)) {     
                 Int f1 = common.fblks[3*j]-1;
                 Int f2 = common.fblks[3*j+1];                      
-                Int npf = common.npf; // number of nodes on master face      
-                Int npe = common.npe; // number of nodes on master face      
                 Int nf = f2-f1;
                 Int nn = npf*nf; 
-                Int nc = common.nc; // number of compoments of (u, q, p)            
-                Int ncu = common.ncu;
-                Int ncw = common.ncw;
                 GetArrayAtIndex(tmp.tempn, sol.udg, &mesh.findudg1[npf*nc*f1], nn*nc);                
-                ArrayAXPBY(sol.bouudgavg, sol.bouudgavg, tmp.tempn, one, one, nn*nc);            
-                ArrayAddScalar(&sol.bouudgavg[nn*nc], one, 1);
+                ArrayAXPBY(&sol.bouudgavg[off*nc], &sol.bouudgavg[off*nc], tmp.tempn, one, one, nn*nc);
               
                 if (common.spatialScheme==1)
                   GetFaceNodesHDG(tmp.tempn, sol.uh, npf, ncu, 0, ncu, f1, f2);
                 else
                   GetElemNodes(tmp.tempn, sol.uh, npf, ncu, 0, ncu, f1, f2);
-                ArrayAXPBY(sol.bouuhavg, sol.bouuhavg, tmp.tempn, one, one, nn*ncu);            
-                ArrayAddScalar(&sol.bouuhavg[nn*ncu], one, 1);                              
+                ArrayAXPBY(&sol.bouuhavg[off*ncu], &sol.bouuhavg[off*ncu], tmp.tempn, one, one, nn*ncu);
 
                 if (ncw>0) {
                     GetFaceNodes(tmp.tempn, sol.wdg, mesh.facecon, npf, ncw, npe, ncw, f1, f2, 1);      
-                    ArrayAXPBY(sol.bouwdgavg, sol.bouwdgavg, tmp.tempn, one, one, nn*ncw);            
-                    ArrayAddScalar(&sol.bouwdgavg[nn*ncw], one, 1);                                  
+                    ArrayAXPBY(&sol.bouwdgavg[off*ncw], &sol.bouwdgavg[off*ncw], tmp.tempn, one, one, nn*ncw);
                 }
+                off += nn;
             }
-        }                                        
+        }
+        // A rank that owns no ibs face has ndofbou == 0 and no bou*avg arrays (setstructs
+        // allocates them only for ndofbou > 0), so it has no counter to bump either.
+        if (ndofbou > 0) {
+            ArrayAddScalar(&sol.bouudgavg[ndofbou*nc], one, 1);
+            ArrayAddScalar(&sol.bouuhavg[ndofbou*ncu], one, 1);
+            if (ncw>0) ArrayAddScalar(&sol.bouwdgavg[ndofbou*ncw], one, 1);
+        }
     }
 }
 

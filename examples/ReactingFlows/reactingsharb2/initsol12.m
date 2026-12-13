@@ -52,7 +52,7 @@ for i = 1:npe*ne
   % r1 = rho_phys(i);
   % p1 = p_phys(i);
   % T1 = T_phys(i);
-  % u1 = [v1(i); v2(i)];  
+  % u1 = [v1(i); v2(i)];
   % [ta, tb, tc] = init_reacting5_from_ideal(r1, r1*u1, p1, T1);
   % max(abs(ta(:)-rho_species(:,i)))
   % max(abs(tb(:)-rhoE(i)))/max(abs(rhoE(i)))
@@ -69,7 +69,7 @@ save solmach12.mat sol mesh master pde rho_species rhov_phys rhoE_phys T_phys
 
 figure(4); clf; scaplot(mesh, rho(:,1,:),[0 1e-2],1);
 colorbar; colormap('jet'); axis on; axis equal; axis tight; set(gca,'FontSize',16);
-% 
+%
 figure(5); clf; scaplot(mesh, sol(:,1,:)*rho_ref,[0 1e-2],1);
 colorbar; colormap('jet'); axis on; axis equal; axis tight; set(gca,'FontSize',16);
 

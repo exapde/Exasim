@@ -1,0 +1,68 @@
+model = "ModelD";
+modelfile = "pdemodel.txt";
+meshfile = "grid.bin";
+xdgfile = "xdg.bin";
+udgfile = "udg.bin";
+vdgfile = "vdg.bin";
+discretization = "hdg";
+platform = "cpu";
+
+mpiprocs = 16;
+debugmode = 0;
+runmode = 0;
+modelnumber = 0;
+gendatain = 0;
+
+porder = 2;
+pgauss = 4;
+torder = 1;
+builtinmodelID = 0;
+nstage = 1;
+
+ncu = 5;
+ncv = 1;
+ncw = 0;
+neb = 4096;
+nfb = 8192;
+
+NewtonIter = 10;
+NewtonTol = 1e-06;
+GMRESiter = 400;
+GMRESrestart = 200;
+GMREStol = 1e-06;
+GMRESortho = 1;
+ppdegree = 0;
+RBdim = 0;
+matvecorder = 1;
+matvectol = 1e-06;
+precMatrixType = 0;
+preconditioner = 1;
+
+saveSolFreq = 4;
+saveSolOpt = 1;
+saveSolBouFreq = 0;
+saveParaview = 0;
+ibs = 3;
+physicsparamwarmstart = 0;
+time = 0;
+tau = [10];
+dt = [0.0001, 0.00012, 0.000144, 0.0001728, 0.00020736, 0.00024883, 0.0002986, 0.00035832];
+physicsparam = [1.4, 156000, 0.71, 7.6, 1, 1, 0, 0, 0.53092, 0.030916, 266.5, 300];
+externalparam = [0, 0];
+
+boundaryconditions = [4, 4, 2, 4, 3, 1];
+dae_alpha = 0;
+dae_beta = 0;
+dae_gamma = 0;
+wmModelIDs = [];
+wmBoundaries = [];
+wmDistances = [];
+boundaryexpressions = ["abs(y-(3.0616169978683829e-20))<1e-08", "abs(z-(0))<1e-08", "abs(x-(0.059999999999999998))<1e-08", "abs(y^2+z^2-(0.00050000000000000001)^2)<1e-08", "(-1e-3<x)&&(x<(0.059999999999999998)+1e-3)&&(sqrt(y^2+z^2)<0.06+(0.00050000000000000001))", "abs(x)<20+1e-6"];
+curvedboundaries = [0, 0, 0, 0, 0, 0];
+curvedboundaryexprs = ["", "", "", "", "", ""];
+periodicboundaries1 = [];
+periodicexprs1 = [];
+periodicboundaries2 = [];
+periodicexprs2 = [];
+interfaceconditions = [];
+interfacefluxmap = [];

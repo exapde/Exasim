@@ -7,25 +7,25 @@
 
     Functions:
 
-    - int LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, ofstream &out, Int it, Int backend)
+    - int CSolver::linearSolve(CResidual<M, T, I>& residual, CAssembler<M, T, I>& assembler, CDiscretization& disc, CPreconditioner<M, T, I>& prec, ofstream &out, Int it, Int backend)
         Solves the linear system arising in each nonlinear iteration. Evaluates the residual, constructs the preconditioner, 
         applies GMRES, and manages timing and logging. Handles reduced basis updates and checks for convergence.
 
-    - void UpdateRB(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, Int backend)
+    - void CSolver::updateRB(CDiscretization& disc, CPreconditioner<M, T, I>& prec, Int backend)
         Updates the reduced basis vectors used for preconditioning if the current solution increment is significant.
 
-    - Int PTCsolver(sysstruct &sys,  CDiscretization& disc, CPreconditioner& prec, ofstream &out, Int backend)
+    - Int PTCsolver(sysstruct &sys,  CDiscretization& disc, CPreconditioner<M, T, I>& prec, ofstream &out, Int backend)
         Implements the Pseudo-Time Continuation (PTC) nonlinear solver. Iteratively solves the nonlinear system R(u) = 0 
         using the linear solver, updates the solution, checks for divergence, logs residual norms, and manages reduced basis updates.
 
-    - void UpdateRB(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, Int N, Int backend)
+    - void CSolver::updateRB(CDiscretization& disc, CPreconditioner<M, T, I>& prec, Int N, Int backend)
         Alternate version of UpdateRB with explicit dimension argument. Updates the reduced basis vectors for preconditioning.
 
-    - void LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, ofstream &out, Int N, Int spatialScheme, Int it, Int backend)
+    - void CSolver::linearSolve(CDiscretization& disc, CPreconditioner<M, T, I>& prec, ofstream &out, Int N, Int spatialScheme, Int it, Int backend)
         Overloaded LinearSolver supporting different spatial discretization schemes. Assembles the linear system, constructs 
         the preconditioner, applies GMRES, and logs timing information.
 
-    - Int NonlinearSolver(sysstruct &sys,  CDiscretization& disc, CPreconditioner& prec, ofstream &out, Int N, Int spatialScheme, Int backend)
+    - Int NonlinearSolver(sysstruct &sys,  CDiscretization& disc, CPreconditioner<M, T, I>& prec, ofstream &out, Int N, Int spatialScheme, Int backend)
         Implements Newton's method for nonlinear systems. Iteratively solves the linearized system, applies solution updates 
         with damping, computes residuals, manages reduced basis updates, and checks for convergence.
 
@@ -47,7 +47,8 @@
 #ifndef __PTCSOLVER
 #define __PTCSOLVER
 
-int LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, ofstream &out, Int it, Int backend)
+template <class M, class T, class I>
+int CSolver<M, T, I>::linearSolve(CResidual<M, T, I>& residual, CAssembler<M, T, I>& assembler, CDiscretization& disc, CPreconditioner<M, T, I>& prec, ofstream &out, Int it, Int backend)
 {    
         
 #ifdef TIMING    
@@ -59,52 +60,70 @@ int LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, o
 //#endif
      
     // evaluate the residual R(u) and set it to sys.b
-    disc.evalResidual(sys.b, sys.u, backend);
+    residual.evalResidual(sys.b, sys.u, backend);
 
-    int N = disc.common.ndof1;
+    int N = disc.common.sizes.ndof1;
 
     // residual norm
     dstype oldnrm = PNORM(disc.common.cublasHandle, N, sys.b, backend); 
                 
-    if (disc.common.mpiRank==0 && disc.common.saveResNorm==1 && it==1) {
-        disc.common.timing[120] = disc.common.currentstep + 1.0;
-        disc.common.timing[121] = disc.common.currentstage + 1.0;
+    if (disc.common.mpiRank==0 && disc.common.outputparams.saveResNorm==1 && it==1) {
+        disc.common.timing[120] = disc.common.timestate.currentstep + 1.0;
+        disc.common.timing[121] = disc.common.timestate.currentstage + 1.0;
         disc.common.timing[122] = 0.0; 
         disc.common.timing[123] = oldnrm;        
         writearray(out, &disc.common.timing[120], 4);    
     }
     
     // construct the preconditioner
-    if (disc.common.RBcurrentdim>0) {
+    if (state.RBcurrentdim>0) {
+        AuxiliaryStateSnapshot<dstype> auxiliary(disc.sol.wdg,
+                disc.common.components.ncw > 0 ? disc.sol.szwdg : 0);
         //prec.ConstructPreconditioner(sys, disc, backend);                  
-        prec.ComputeInitialGuessAndPreconditioner(sys, disc, backend); 
-        
+        prec.ComputeInitialGuessAndPreconditioner(sys, state, assembler, disc, backend); 
+        auxiliary.restore();
+        if (state.RBcurrentdim == 0) {
+            // The small projected solve rejected the basis. Restore all base
+            // residual state without evaluating a redundant zero-guess trial.
+            residual.evalResidual(sys.b, sys.u, backend);
+        } else {
         // v = u + x 
-        //int N = disc.common.ndof1;
+        //int N = disc.common.sizes.ndof1;
         ArrayAXPBY(disc.common.cublasHandle, sys.v, sys.u, sys.x, one, one, N, backend);  
-        disc.evalResidual(sys.r, sys.v, backend);  
+        residual.evalResidual(sys.r, sys.v, backend);  
         dstype nrmr = PNORM(disc.common.cublasHandle, N, sys.r, backend);
+        // A trial is not an accepted nonlinear state, even when its norm is small.
+        auxiliary.restore();
                 
-        if (nrmr>1.05*oldnrm) {
+        if (!is_finite_bitwise(nrmr) || nrmr>1.05*oldnrm) {
             //ArraySetValue(sys.x, zero, N, backend);
-            ArrayMultiplyScalar(disc.common.cublasHandle, sys.x, zero, N, backend);                       
+            ArraySetValue(sys.x, zero, N);
             // reset the reduced basis
-            disc.common.RBremovedind = 0;
-            disc.common.RBcurrentdim = 0;
-            //ArrayCopy(&prec.precond.W[disc.common.RBremovedind*N], sys.x, N, backend);         
-            //disc.common.RBcurrentdim = 1;
-            //disc.common.RBremovedind = 1;            
+            state.RBremovedind = 0;
+            state.RBcurrentdim = 0;
+            // Re-establish u/q/w and the base RHS before falling back to GMRES.
+            residual.evalResidual(sys.b, sys.u, backend);
+            if (disc.common.mpiRank==0)
+                cout << "Rejected RB trial; restored base state and cleared reduced basis." << endl;
+            //ArrayCopy(&prec.precond.W[state.RBremovedind*N], sys.x, N, backend);         
+            //state.RBcurrentdim = 1;
+            //state.RBremovedind = 1;            
         }
 
-        if (nrmr < disc.common.nonlinearSolverTol) 
-            return 1;               
+        else if (nrmr == zero || nrmr < disc.common.solverparams.nonlinearSolverTol) {
+            state.linearSolverIter = 0;
+            // This was nonlinear convergence, not a GMRES residual estimate.
+            state.linearSolverRelError = oldnrm > zero ? nrmr / oldnrm : zero;
+            return 1;
+        }
+        }
     }    
     else {
-        //ArraySetValue(sys.x, zero, disc.common.ndof1, backend);
-        ArrayMultiplyScalar(disc.common.cublasHandle, sys.x, zero, N, backend);   
+        //ArraySetValue(sys.x, zero, disc.common.sizes.ndof1, backend);
+        ArraySetValue(sys.x, zero, N);
     }
     
-//   ArraySetValue(sys.x, zero, disc.common.ndof1, backend);
+//   ArraySetValue(sys.x, zero, disc.common.sizes.ndof1, backend);
     
 #ifdef TIMING        
     auto end = chrono::high_resolution_clock::now();
@@ -112,14 +131,16 @@ int LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, o
 #endif
     
     // set Wcurrentdim
-    //disc.common.Wcurrentdim = disc.common.RBcurrentdim;
+    //state.Wcurrentdim = state.RBcurrentdim;
     
 #ifdef TIMING    
     begin = chrono::high_resolution_clock::now();      
 #endif    
-    disc.common.linearSolverIter = GMRES(sys, disc, prec, backend);  
-    if (disc.common.mpiRank==0)             
-        printf("GMRES converges to the tolerance %g within % d iterations and %d RB dimensions\n",disc.common.linearSolverTol,disc.common.linearSolverIter,disc.common.RBcurrentdim);        
+    state.linearSolverIter = gmres(assembler, disc, prec, backend);  
+    if (disc.common.mpiRank==0)
+        printf("GMRES finished after %d iterations and %d RB dimensions; relative error %g (effective tolerance %g)\n",
+                state.linearSolverIter,state.RBcurrentdim,state.linearSolverRelError,
+                std::min(0.1,disc.common.solverparams.linearSolverTol*state.linearSolverTolFactor));
     
 #ifdef TIMING        
     end = chrono::high_resolution_clock::now();
@@ -138,140 +159,91 @@ int LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, o
     printf("Copy to buffsend time: %g miliseconds\n", disc.common.timing[13]);
     printf("Non-blocking send/receive time: %g miliseconds\n", disc.common.timing[6]);
     printf("GetUhat time: %g miliseconds\n", disc.common.timing[7]);
-    printf("GetQ (interior elements) time: %g miliseconds\n", disc.common.timing[8]);
-    printf("RuElem (interior elements) time: %g miliseconds\n", disc.common.timing[9]);
+    printf("GetQ<exasim::detail::AbiAdapter>(interior elements) time: %g miliseconds\n", disc.common.timing[8]);
+    printf("RuElem<exasim::detail::AbiAdapter>(interior elements) time: %g miliseconds\n", disc.common.timing[9]);
     printf("MPI_WAITALL time: %g miliseconds\n", disc.common.timing[10]);
-    printf("RuElem and GetQ (exterior elements) time: %g miliseconds\n", disc.common.timing[11]);
+    printf("RuElem and GetQ<exasim::detail::AbiAdapter>(exterior elements) time: %g miliseconds\n", disc.common.timing[11]);
     printf("RuFace time: %g miliseconds\n", disc.common.timing[12]);    
-    printf("Copy from buffrecv time: %g miliseconds\n\n", disc.common.timing[14]);    
-    
-//     printf("--------- Rq Residual Calculation Analysis -------\n");
-//     printf("RqElem time: %g miliseconds\n", disc.common.timing[15]);
-//     printf("RqFace time: %g miliseconds\n", disc.common.timing[16]);
-//     printf("RqApplyMinv time: %g miliseconds\n", disc.common.timing[17]);
-//     printf("RqArrayInsert time: %g miliseconds\n", disc.common.timing[18]);
-//     
-//     printf("RqFace GetArrayAtIndex xdg time: %g miliseconds\n", disc.common.timing[43]);
-//     printf("RqFace Node2Gauss xdg time: %g miliseconds\n", disc.common.timing[19]);
-//     printf("RqFace facegeom time: %g miliseconds\n", disc.common.timing[20]);
-//     printf("RqFace GetElemNodes uhg time: %g miliseconds\n", disc.common.timing[44]);
-//     printf("RqFace Node2Gauss uhg time: %g miliseconds\n", disc.common.timing[21]);
-//     printf("RqFace ApplyJacNormal time: %g miliseconds\n", disc.common.timing[22]);
-//     printf("RqFace Gauss2Node time: %g miliseconds\n", disc.common.timing[23]);
-//     printf("RqFace PutFaceNodes time: %g miliseconds\n", disc.common.timing[24]);
-//     
-//     printf("RqElem GetArrayAtIndex xdg time: %g miliseconds\n", disc.common.timing[41]);
-//     printf("RqElem Node2Gauss xdg time: %g miliseconds\n", disc.common.timing[25]);
-//     printf("RqElem elemgeom time: %g miliseconds\n", disc.common.timing[26]);
-//     printf("RqElem GetArrayAtIndex udg time: %g miliseconds\n", disc.common.timing[42]);
-//     printf("RqElem Node2Gauss udg time: %g miliseconds\n", disc.common.timing[27]);
-//     printf("RqElem Gauss2Node time: %g miliseconds\n", disc.common.timing[28]);
-//     printf("RqElem PutArrayAtIndex time: %g miliseconds\n\n", disc.common.timing[29]);    
-//     
-//     printf("--------- Ru Residual Calculation Analysis -------\n");
-//     printf("RuFace GetArrayAtIndex xdg time: %g miliseconds\n", disc.common.timing[50]);
-//     printf("RuFace Node2Gauss xdg time: %g miliseconds\n", disc.common.timing[30]);    
-//     printf("RuFace facegeom time: %g miliseconds\n", disc.common.timing[31]);
-//     printf("RuFace GetElemNodes uhg time: %g miliseconds\n", disc.common.timing[51]);
-//     printf("RuFace Node2Gauss uhg time: %g miliseconds\n", disc.common.timing[52]);
-//     printf("RuFace GetArrayAtIndex udg1 time: %g miliseconds\n", disc.common.timing[53]);
-//     printf("RuFace Node2Gauss udg1 time: %g miliseconds\n", disc.common.timing[54]);    
-//     printf("RuFace GetArrayAtIndex udg2 time: %g miliseconds\n", disc.common.timing[55]);
-//     printf("RuFace Node2Gauss udg2 time: %g miliseconds\n", disc.common.timing[56]);    
-//     printf("RuFace GetFaceNodes odg1 time: %g miliseconds\n", disc.common.timing[57]);
-//     printf("RuFace Node2Gauss odg1 time: %g miliseconds\n", disc.common.timing[58]);    
-//     printf("RuFace GetFaceNodes odg2 time: %g miliseconds\n", disc.common.timing[59]);
-//     printf("RuFace Node2Gauss odg2 time: %g miliseconds\n", disc.common.timing[60]);                
-//     printf("RuFace FhatDriver time: %g miliseconds\n", disc.common.timing[32]);
-//     printf("RuFace FbouDriver time: %g miliseconds\n", disc.common.timing[32]);
-//     printf("RuFace ApplyJac1 time: %g miliseconds\n", disc.common.timing[61]);       
-//     printf("RuFace Gauss2Node time: %g miliseconds\n", disc.common.timing[34]);
-//     printf("RuFace PutFaceNodes time: %g miliseconds\n", disc.common.timing[35]);
-//     
-//     printf("RuElem GetArrayAtIndex xdg time: %g miliseconds\n", disc.common.timing[45]);
-//     printf("RuElem Node2Gauss xdg time: %g miliseconds\n", disc.common.timing[36]);
-//     printf("RuElem elemgeom time: %g miliseconds\n", disc.common.timing[37]);
-//     printf("RuElem GetArrayAtIndex udg time: %g miliseconds\n", disc.common.timing[46]);
-//     printf("RuElem Node2Gauss udg time: %g miliseconds\n", disc.common.timing[47]);    
-//     printf("RuElem GetElemNodes odg time: %g miliseconds\n", disc.common.timing[48]);
-//     printf("RuElem Node2Gauss odg time: %g miliseconds\n", disc.common.timing[62]);    
-//     printf("RuElem GetElemNodes sdg time: %g miliseconds\n", disc.common.timing[63]);
-//     printf("RuElem Node2Gauss sdg time: %g miliseconds\n", disc.common.timing[64]);
-//     printf("RuElem TdfuncDriver time: %g miliseconds\n", disc.common.timing[65]);
-//     printf("RuElem SourceDriver time: %g miliseconds\n", disc.common.timing[66]);
-//     printf("RuElem ApplyJac1 time: %g miliseconds\n", disc.common.timing[67]);
-//     printf("RuElem Gauss2Node source: %g miliseconds\n", disc.common.timing[38]);
-//     printf("RuElem FluxDriver time: %g miliseconds\n", disc.common.timing[39]);
-//     printf("RuElem Gauss2Node1 time: %g miliseconds\n", disc.common.timing[40]);    
-//     printf("RuElem PutArrayAtIndex time: %g miliseconds\n\n", disc.common.timing[49]); 
+    printf("Copy from buffrecv time: %g miliseconds\n\n", disc.common.timing[14]);        
     }
 #endif
     
-    return 0;
-    // reset Wcurrentdim
-    //disc.common.Wcurrentdim = disc.common.RBcurrentdim;
+    return 0;    
 }
 
-void UpdateRB(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, Int backend)
+template <class M, class T, class I>
+void CSolver<M, T, I>::updateRB(CDiscretization& disc, CPreconditioner<M, T, I>& prec, Int backend)
 {
-    Int N = disc.common.ndof1;
+    Int N = disc.common.sizes.ndof1;
+    if (disc.common.solverparams.RBdim <= 0) return;
                     
     dstype nrmr = PNORM(disc.common.cublasHandle, N, sys.x, backend);
-    if (nrmr>zero) {
+    if (is_finite_bitwise(nrmr) && nrmr>zero) {
       // update the reduced basis        
-      //ArrayCopy(&prec.precond.W[disc.common.RBremovedind*N], sys.x, N, backend);  
-      ArrayCopy(disc.common.cublasHandle, &prec.precond.W[disc.common.RBremovedind*N], sys.x, N, backend);  
+      //ArrayCopy(&prec.precond.W[state.RBremovedind*N], sys.x, N, backend);  
+      // FD Jacobian products must not inherit the magnitude of a damped update.
+      // Reuse the norm already computed above; no additional reduction is needed.
+      ArrayAXPB(&prec.precond.W[state.RBremovedind*N], sys.x, one/nrmr, zero, N);
 
       // update the current dimension of the RB dimension
-      if (disc.common.RBcurrentdim<disc.common.RBdim) 
-          disc.common.RBcurrentdim += 1;                    
+      if (state.RBcurrentdim<disc.common.solverparams.RBdim) 
+          state.RBcurrentdim += 1;                    
 
       // update the position of the RB vector to be replaced  
-      disc.common.RBremovedind += 1;
-      if (disc.common.RBremovedind==disc.common.RBdim) 
-          disc.common.RBremovedind = 0;                
+      state.RBremovedind += 1;
+      if (state.RBremovedind==disc.common.solverparams.RBdim) 
+          state.RBremovedind = 0;                
     }
 }
 
-void UpdateRB(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, Int N, Int backend)
-{                       
+template <class M, class T, class I>
+void CSolver<M, T, I>::updateRB(CDiscretization& disc, CPreconditioner<M, T, I>& prec, Int N, Int backend)
+{
+    if (disc.common.spatialScheme == 0) {
+        updateRB(disc, prec, backend);
+        return;
+    }
+    if (disc.common.solverparams.RBdim <= 0) return;
     dstype nrmr = PNORM(disc.common.cublasHandle, N, sys.x, backend);
-    if (nrmr>zero) {
+    if (is_finite_bitwise(nrmr) && nrmr>zero) {
       // update the reduced basis        
-      ArrayCopy(&prec.precond.W[disc.common.RBremovedind*N], sys.x, N);  
-      //ArrayCopy(disc.common.cublasHandle, &prec.precond.W[disc.common.RBremovedind*N], sys.x, N, backend);  
+      ArrayCopy(&prec.precond.W[state.RBremovedind*N], sys.x, N);  
+      //ArrayCopy(disc.common.cublasHandle, &prec.precond.W[state.RBremovedind*N], sys.x, N, backend);  
 
       // update the current dimension of the RB dimension
-      if (disc.common.RBcurrentdim<disc.common.RBdim) 
-          disc.common.RBcurrentdim += 1;                    
+      if (state.RBcurrentdim<disc.common.solverparams.RBdim) 
+          state.RBcurrentdim += 1;                    
 
       // update the position of the RB vector to be replaced  
-      disc.common.RBremovedind += 1;
-      if (disc.common.RBremovedind==disc.common.RBdim) 
-          disc.common.RBremovedind = 0;                
+      state.RBremovedind += 1;
+      if (state.RBremovedind==disc.common.solverparams.RBdim) 
+          state.RBremovedind = 0;                
     }
 }
 
-void LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, ofstream &out, Int N, Int spatialScheme, Int it, Int backend)
-{            
+template <class M, class T, class I>
+void CSolver<M, T, I>::linearSolve(CResidual<M, T, I>& residual, CAssembler<M, T, I>& assembler, CDiscretization& disc, CPreconditioner<M, T, I>& prec, ofstream &out, Int N, Int spatialScheme, Int it, Int backend)
+{
     // evaluate the residual R(u) and set it to sys.b
     if (spatialScheme==0) {
-      disc.evalResidual(sys.b, sys.u, backend);
+      residual.evalResidual(sys.b, sys.u, backend);
     }
-    else if (spatialScheme==1) {            
-      auto begin = chrono::high_resolution_clock::now();   
-            
-      disc.hdgAssembleLinearSystem(sys.b, backend);
-              
+    else if (spatialScheme==1) {
+      auto begin = chrono::high_resolution_clock::now();
+
+      assembler.hdgAssembleLinearSystem(sys.b, backend);
+      // build the HDG preconditioner K from the just-assembled H (preconditioner's job)
+      prec.ComputeHDGPreconditioner(disc, backend);
+
       auto end = chrono::high_resolution_clock::now();
-      double t1 = chrono::duration_cast<chrono::nanoseconds>(end-begin).count()/1e6;      
+      double t1 = chrono::duration_cast<chrono::nanoseconds>(end-begin).count()/1e6;
 
       if (disc.common.mpiRank==0) printf("hdgAssembleLinearSystem time: %g miliseconds\n", t1);
       
-      if (disc.common.debugMode==1) {
-        int n = disc.common.npe*disc.common.ncu;
-        int m = disc.common.npf*disc.common.nfe*disc.common.ncu;
-        int ne = disc.common.ne1;
+      if (disc.common.outputparams.debugMode==1) {
+        int n = disc.common.grid.npe*disc.common.components.ncu;
+        int m = disc.common.grid.npf*disc.common.meshsizes.nfe*disc.common.components.ncu;
+        int ne = disc.common.meshsizes.ne1;
         writearray2file(disc.common.fileout + NumberToString(it+1) + "newton_AE.bin", disc.res.H, m*m*ne, backend);
         writearray2file(disc.common.fileout + NumberToString(it+1) + "newton_FE.bin", disc.res.Rh, m*ne, backend);
         writearray2file(disc.common.fileout + NumberToString(it+1) + "newton_DUDG.bin", disc.res.Ru, n*ne, backend);
@@ -280,8 +252,8 @@ void LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, 
     }
     
     // construct the preconditioner
-    if (disc.common.RBcurrentdim>0) {
-        prec.ComputeInitialGuessAndPreconditioner(sys, disc, N, spatialScheme, backend);         
+    if (state.RBcurrentdim>0) {
+        prec.ComputeInitialGuessAndPreconditioner(sys, state, assembler, disc, N, spatialScheme, backend);         
     }    
     else {
         ArraySetValue(sys.x, zero, N);     
@@ -289,17 +261,17 @@ void LinearSolver(sysstruct &sys, CDiscretization& disc, CPreconditioner& prec, 
             
     auto begin = chrono::high_resolution_clock::now();   
         
-    disc.common.linearSolverIter = GMRES(sys, disc, prec, N, spatialScheme, backend);  
+    state.linearSolverIter = gmres(assembler, disc, prec, N, spatialScheme, backend);  
 
     auto end = chrono::high_resolution_clock::now();
     double t1 = chrono::duration_cast<chrono::nanoseconds>(end-begin).count()/1e6;        
     
     if (disc.common.mpiRank==0)  {
         printf("GMRES time: %g miliseconds\n", t1);
-        printf("GMRES(%d) converges to the tolerance %g within % d iterations and %d RB dimensions\n",disc.common.gmresRestart,disc.common.linearSolverTol,disc.common.linearSolverIter,disc.common.RBcurrentdim);                    
+        printf("GMRES(%d) finished after %d iterations and %d RB dimensions; relative error %g (effective tolerance %g)\n",
+                disc.common.solverparams.gmresRestart,state.linearSolverIter,state.RBcurrentdim,
+                state.linearSolverRelError,std::min(0.1,disc.common.solverparams.linearSolverTol*state.linearSolverTolFactor));
     }
 }
 
 #endif
-
-

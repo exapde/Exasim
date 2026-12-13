@@ -1020,8 +1020,16 @@ Master initializeMaster(PDE& pde, Mesh& mesh)
 {    
     Master master;
     
+    auto existing_file = [](const std::string& filename) {
+        std::ifstream f(filename.c_str(), std::ios::binary);
+        return f.good();
+    };
     std::string fn1 = make_path(pde.exasimpath, "/text2code/text2code/masternodes.bin");
     std::string fn2 = make_path(pde.exasimpath, "/text2code/text2code/gaussnodes.bin");
+    if (!existing_file(fn1))
+        fn1 = make_path(pde.exasimpath, "/share/exasim/masternodes.bin");
+    if (!existing_file(fn2))
+        fn2 = make_path(pde.exasimpath, "/share/exasim/gaussnodes.bin");
     
     masternodes(master.xpe, master.telem, master.xpf, master.tface, master.perm, pde.porder, mesh.dim, mesh.elemtype, fn1);     
     gaussnodes(master.gpe, master.gwe, pde.pgauss, mesh.dim, mesh.elemtype, fn2); 
@@ -1255,8 +1263,17 @@ void buildMesh(Mesh& mesh, const PDE& pde, const Master& master)
     //print2iarray(mesh.f.data(), mesh.nfe, mesh.ne);
     //print2iarray(mesh.t.data(), mesh.nve, mesh.ne);
     
-    if (pde.coupledinterface>0) {
-        interface_elements(mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, pde.coupledinterface);
+    if (!pde.interactionSelectors.empty()) {
+        vector<int> selectors;
+        selectors.reserve(pde.interactionSelectors.size());
+        for (int selector : pde.interactionSelectors) selectors.push_back(selector - 1);
+        interface_elements(mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, selectors);
+        std::cout << "Finished interface_elements.\n";
+    }
+    else if (pde.coupledinterface>0) {
+        // mesh.f stores zero-based boundary-expression IDs, while pde.coupledinterface
+        // follows the one-based frontend/Text2Code application convention.
+        interface_elements(mesh.inte, mesh.intl, mesh.f, mesh.nfe, mesh.ne, pde.coupledinterface - 1);
         std::cout << "Finished interface_elements.\n";
     }
          

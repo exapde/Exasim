@@ -245,13 +245,13 @@ void writemesh(const PDE& pde,
     writeVectorAsDoubles(out, conn.cole2f2);     //
     writeVectorAsDoubles(out, conn.ent2ind2);    //
 
-    if (pde.hybrid > 0) {
-        writeVectorAsDoubles(out, conn.f2t);     //
-        writeVectorAsDoubles(out, conn.elemcon); //
-        writeVectorAsDoubles(out, master.perm);  
-        writeVectorAsDoubles(out, conn.bf);      
-        writeVectorAsDoubles(out, mesh.cartGridPart);
-    }
+    // Always write connectivity metadata (perm/bf/cartGridPart): the backend needs it for LDG
+    // (hybrid==0) as well as HDG, so gating on hybrid left LDG runs without required data.
+    writeVectorAsDoubles(out, conn.f2t);     //
+    writeVectorAsDoubles(out, conn.elemcon); //
+    writeVectorAsDoubles(out, master.perm);
+    writeVectorAsDoubles(out, conn.bf);
+    writeVectorAsDoubles(out, mesh.cartGridPart);
 
     vector<int> ti(nve*ne); 
     select_columns(ti.data(), mesh.t.data(), dmd.elempart.data(), nve, ne); 
@@ -294,12 +294,75 @@ void partitionMesh(std::vector<int>& epart, std::vector<int>& npart, std::vector
 }
 #endif
 
+static std::filesystem::path resolve_input_path(const std::string& base, const std::string& filename)
+{
+    std::filesystem::path p(filename);
+    if (p.is_absolute())
+        return p.lexically_normal();
+    return (std::filesystem::path(base) / p).lexically_normal();
+}
+
+static void write_materialdatabase_values_as_binary(const std::filesystem::path& source,
+                                             const std::filesystem::path& destination)
+{
+    std::ifstream in(source);
+    if (!in)
+        error("Could not open pde.materialdatabase file for reading: " + source.string());
+
+    std::ofstream out(destination, std::ios::binary);
+    if (!out)
+        error("Could not open materialdatabase.bin for writing: " + destination.string());
+
+    std::string line;
+    while (std::getline(in, line)) {
+        std::size_t comment = std::string::npos;
+        for (const std::string marker : {"#", "%", "//"}) {
+            const std::size_t pos = line.find(marker);
+            if (pos != std::string::npos && (comment == std::string::npos || pos < comment))
+                comment = pos;
+        }
+        if (comment != std::string::npos)
+            line.erase(comment);
+        std::istringstream values(line);
+        double value = 0.0;
+        while (values >> value)
+            out.write(reinterpret_cast<const char*>(&value), sizeof(double));
+    }
+}
+
+static void stageMaterialDatabase(const PDE& pde)
+{
+    if (pde.materialdatabase.empty())
+        return;
+
+    const std::filesystem::path source = resolve_input_path(pde.datapath, pde.materialdatabase);
+    if (!std::filesystem::is_regular_file(source))
+        error("pde.materialdatabase file not found: " + source.string());
+
+    const std::filesystem::path destination =
+        std::filesystem::path(pde.datainpath) / "materialdatabase.bin";
+    std::string ext = source.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (ext == ".bin") {
+        std::filesystem::copy_file(source, destination,
+                                   std::filesystem::copy_options::overwrite_existing);
+    }
+    else if (ext == ".dat") {
+        write_materialdatabase_values_as_binary(source, destination);
+    }
+    else {
+        error("Unsupported pde.materialdatabase format '" + ext + "'. Expected .dat or .bin.");
+    }
+}
+
 void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSpec& spec) 
 {
     bool callbuildConn = false;
 
     ensure_dir(pde.datainpath);
     ensure_dir(pde.dataoutpath);
+    stageMaterialDatabase(pde);
     
     for (const auto& vec : spec.vectors) {
         const std::string& name = vec.first;
@@ -318,6 +381,8 @@ void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSp
         if (spec.functions[i].name == "VisTensors") pde.nten = spec.functions[i].outputsize/(pde.nd*pde.nd);
         if (spec.functions[i].name == "QoIboundary") pde.nsurf = spec.functions[i].outputsize;
         if (spec.functions[i].name == "QoIvolume") pde.nvqoi = spec.functions[i].outputsize;
+        if (spec.functions[i].name == "Monitor") pde.ncm = spec.functions[i].outputsize;
+        if (spec.functions[i].name == "SurfaceQuantities") pde.nsurfq = spec.functions[i].outputsize;
     }
     
     writepde(pde, make_path(pde.datainpath, "app.bin"));
@@ -328,7 +393,9 @@ void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSp
             
         if (pde.mpiprocs>1) {
         
-            if ((pde.partitionfile == "") || (mesh.elem2cpu.size() == 0)) {
+            if (mesh.elem2cpu.size() == 0) {
+                if (pde.uniformrefinementlevel > 0)
+                    error("Internal error: text2code must partition the coarse mesh before uniform refinement.");
 #ifdef HAVE_METIS          
                 vector<int> node2cpu;
                 partitionMesh(mesh.elem2cpu, node2cpu, mesh.t, mesh.ne, mesh.np, mesh.nve, mesh.nvf, pde.mpiprocs);
@@ -338,6 +405,11 @@ void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSp
                 error("mpiprocs > 1 requires a mesh partition array. \nPlease include the required mesh partition array in a binary file\nand set partitionfile to the name of the file.");      
 #endif                  
             }
+            if ((int)mesh.elem2cpu.size() != mesh.ne)
+                error("mesh partition array must have one entry per element after uniform refinement.");
+            for (int i=0; i<mesh.ne; i++)
+                if (mesh.elem2cpu[i] < 1 || mesh.elem2cpu[i] > pde.mpiprocs)
+                    error("mesh partition entries must be one-based ranks in [1, mpiprocs].");
 
             for (int i=0; i<mesh.ne; i++) mesh.elem2cpu[i] -= 1;                    
             mesh.t2t.resize(mesh.nfe*mesh.ne);
@@ -351,7 +423,7 @@ void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSp
             //cout<<mesh.nf<<", "<<pde.coupledinterface<<": here 1"<<endl;
             vector<DMD> dmd(pde.mpiprocs);            
             if (pde.hybrid==1)         
-                build_dmdhdg(dmd, mesh.t2t.data(), mesh.elem2cpu.data(), mesh.inte.data(), mesh.nfe, mesh.ne, pde);
+                build_dmdhdg(dmd, mesh.t2t.data(), mesh.elem2cpu.data(), mesh.inte.data(), static_cast<int>(mesh.inte.size()), mesh.nfe, mesh.ne, pde);
             else build_dmdldg(dmd, mesh.t2t.data(), mesh.elem2cpu.data(), mesh.nfe, mesh.ne, pde);                
             
             for (int n=0; n<pde.mpiprocs; n++) {
@@ -382,15 +454,23 @@ void writeBinaryFiles(PDE& pde, Mesh& mesh, const Master& master, const ParsedSp
                 CPUFREE(fi);
             }
     
-            writesol(pde, mesh, master, conn, dmd.elempart, conn.facepartpts, make_path(pde.datainpath , "sol.bin"));    
-            writemesh(pde, mesh, master, dmd, conn, make_path(pde.datainpath, "mesh.bin"));      
+            // [nonmatching] Phase 9: numbered names for a one-rank coupled model, as MATLAB
+            // preprocessing writes them; the coupled solver reads sol<k>.bin/mesh<k>.bin.
+            const std::string suffix =
+                (pde.coupledinterface > 0 || !pde.interactions.empty()) ? "1" : "";
+            writesol(pde, mesh, master, conn, dmd.elempart, conn.facepartpts, make_path(pde.datainpath , "sol" + suffix + ".bin"));
+            writemesh(pde, mesh, master, dmd, conn, make_path(pde.datainpath, "mesh" + suffix + ".bin"));
         }    
     }
 
-    freeCharArray(mesh.boundaryExprs, mesh.nbndexpr);
-    freeCharArray(mesh.curvedBoundaryExprs, mesh.nbndexpr);
-    freeCharArray(mesh.periodicExprs1, mesh.nprdexpr*mesh.nprdcom);
-    freeCharArray(mesh.periodicExprs2, mesh.nprdexpr*mesh.nprdcom);                
+    // Keep ownership consistent with backend/Preprocessing/writebinaryfilesexasim.cpp:
+    // these expression arrays are attached to the Mesh object during setup and
+    // are not needed after this short-lived text2code process completes. Freeing
+    // them here has triggered Linux-only crashes after writing mesh.bin.
+    // freeCharArray(mesh.boundaryExprs, mesh.nbndexpr);
+    // freeCharArray(mesh.curvedBoundaryExprs, mesh.nbndexpr);
+    // freeCharArray(mesh.periodicExprs1, mesh.nprdexpr*mesh.nprdcom);
+    // freeCharArray(mesh.periodicExprs2, mesh.nprdexpr*mesh.nprdcom);
     
     std::cout << "Finished writeBinaryFiles.\n";
 }

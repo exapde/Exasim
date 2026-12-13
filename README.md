@@ -14,184 +14,49 @@ Exasim is an open-source software for generating high-order discontinuous Galerk
    - Employ Kokkos to provide full GPU functionality for all code components from discretization schemes to iterative solvers
    - Provide auto-gen tools to calculate thermodynamic, transport, chemistry, and energy transfer properties for chemically-reacting flows 
    - Provide application interfaces to Julia, Python, and Matlab. 
-   
-After downloading the source code, please make sure that the name of the folder is `Exasim`. If it has a different name, please rename it to `Exasim`. Please make sure that the directory containing the folder Exasim does not have any white space, because Kokkos libraries can not be compiled properly in such case. See [the documentation](https://github.com/exapde/Exasim/blob/master/doc/Exasim.pdf) for more details. 
 
-To deploy, compile, and run Exasim on **HPC systems**, please follow the intructions in [the hpc manual](https://github.com/exapde/Exasim/blob/master/install/hpc.txt).
+## Documentation
 
-## Installation 
+Full documentation is published at **<https://mit-psaap-iv.github.io/Exasim>**
+(source under [`docs/`](docs/), built with MkDocs —
+`pip install -r requirements-docs.txt && mkdocs serve`):
 
-Exasim needs Kokkos (required), Blas/Lapack libaries (required), MPI library (required), Gmesh for mesh generation (optional), METIS for mesh partitioning (optional), Paraview for visualization (optional), and CUDA Toolkit (optional) to run on Nvidia GPUs. 
+- [Quickstart](docs/getting-started/quickstart.md) — build and run a built-in solve
+- [Installation](docs/install/index.md) — local (macOS, Linux CPU/NVIDIA/AMD) and HPC (Frontier, Tuolumne, generic)
+- [Usage modes](docs/usage-modes/index.md) — built-in, external built-in, shared library
+- [Frontends](docs/frontends/index.md) — author models in Python / Julia / MATLAB
+- [Model contract](docs/reference/model-contract.md), [`pdeapp.txt`](docs/reference/pdeapp.md), [`pdemodel.txt`](docs/reference/pdemodel.md), and [CMake](docs/reference/cmake.md) references
+- [Driving the solver (C++ API)](docs/driving-the-solver.md) — embed Exasim in your own program
+- [Theory](docs/theory/index.md) — the LDG formulation and Jacobian the contract maps to
+- [Internals](docs/internals/architecture.md) — architecture, test harness, baselines
 
-### Build Kokkos Libaries
-Since Exasim uses Kokkos to target various computing platforms, you must build Kokkos libraries before using Exasim. To build Kokkos serial library for CPU platform:
-```
-cd Exasim/kokkos   
-make -f Makefile.builds serial 
-```
+## Install
 
-To build Kokkos CUDA library for Nvidia GPU platform:
-```
-cd Exasim/kokkos
-make -f Makefile.builds cuda   
-```
-To build Kokkos HIP library for AMD GPU platform:
-```
-cd Exasim/kokkos
-make -f Makefile.builds hip   
-```
+> **AI coding agents:** follow
+> [`docs/install/ai-agents.md`](docs/install/ai-agents.md), published at
+> <https://mit-psaap-iv.github.io/Exasim/install/ai-agents/>, before cloning,
+> configuring, building, installing, or verifying Exasim. Do not run the commands
+> below until the agent has inspected the machine, proposed an explicit plan, and
+> received user approval.
 
-### Build Metis and ParMetis Libraries
+One command builds the whole stack — vendored dependencies (Kokkos,
+METIS/ParMETIS, SymEngine) are found on the system or built from source, then
+text2code, the solver libraries, the built-in model library, and the language
+frontends are built and installed:
 
-To build Metis and ParMetis libaries:
-```
-cd Exasim/metis
-make metis
-```
-
-### Build Text2Code Executable
-
-To use Text2Code as a code generator and preprocessor in Exasim:
-```
-cd Exasim/text2code
-make text2code
-``` 
-
-Text2Code produces faster, cleaner code and removes the need for MATLAB/Julia/Python preprocessing. 
-
-### Build Exasim Libraries and Executables
-
-After installing Text2Code successfully, please procceed installing Exasim as follows
-```
-cd Exasim/build
-cmake -DEXASIM_LIB=ON -DEXASIM_MPI=ON -DEXASIM_NOMPI=ON -DEXASIM_CUDA=OFF -DEXASIM_HIP=OFF -DWITH_PARMETIS=ON -DWITH_TEXT2CODE=ON ../install
-cmake --build .
-cmake --install . --prefix /path/to/Exasim
-``` 
-
-EXASIM_CUDA=ON switches to the CUDA backend (ensure kokkos/buildcuda exists). Similarly, EXASIM_HIP=ON switches to the HIP backend. It will produce Exasim's libraries in Exasim/lib and  Exasim's headers in Exasim/include. It will also produce Exasim's executable programs in Exasim/build, which are **cput2cEXASIM** for CPU platform on one core, **cpumpit2cEXASIM** for CPU platform on many cores, **gput2cEXASIM** for CUDA/HIP platform on one GPU, and **gpumpit2cEXASIM** for CUDA/HIP platform on many GPUs. 
-
-## Examples
-
-Exasim produces C++ Code to solve a wide variety of parametrized partial differential equations from first-order, second-order elliptic, parabolic, hyperbolic PDEs, to higher-order PDEs. Many examples are provided in **Exasim/apps** and **Exasim/examples** to illustrate how to use Exasim for solving Poisson equation, wave equation, heat equation, advection, convection-diffusion, linear elasticity, nonlinear elasticity, Euler equations, Navier-Stokes equations, and MHD equations. The directory **Exasim/apps** include examples that use Text2Code to generate C++ source code from a text file. The directory **Exasim/examples** include examples that use Matlab, Julia, or Python to generate C++ source code. 
-
-### Exasim/apps
-
-To run any example in the directory **Exasim/apps**, open a terminal and perform the following commands
-
-```
-cd /path/to/Exasim/apps/<example>
-/path/to/Exasim/build/text2code pdeapp.txt
-/path/to/Exasim/build/cput2cEXASIM pdeapp.txt                     (if you run on one CPU core)
-/path/to/Exasim/build/gput2cEXASIM pdeapp.txt                     (if you run on one GPU)
-mpirun -np $N /path/to/Exasim/build/cpumpit2cEXASIM pdeapp.txt    (if you run on many CPU cores)
-mpirun -np $N /path/to/Exasim/build/gpumpit2cEXASIM pdeapp.txt    (if you run on many GPUs) 
+```bash
+# build directories must be OUTSIDE the source tree (the repo stays pristine)
+cmake -S Exasim -B Exasim-build -DCMAKE_INSTALL_PREFIX=/path/to/prefix  # add -DEXASIM_CUDA=ON or -DEXASIM_HIP=ON for GPUs
+cmake --build Exasim-build -j
+cmake --install Exasim-build 
 ```
 
-where N is the number of processors. Make sure to set MPI and GPU environment variables appropriately on your system. 
+After downloading the source code, make sure the folder is named `Exasim` and
+that the path to it contains no whitespace (Kokkos will not compile otherwise).
 
-Alternatively, compile main.cpp to generate exasimapp and run it as follows
-
-```
-cd /path/to/Exasim/apps/<example>
-cmake -B build -DExasim_DIR=/path/to/Exasim/lib/cmake/Exasim
-cmake --build build
-mpirun -np 4 build/exasimapp pdeapp.txt
-```
-
-### Exasim/examples
-
-To run any example in the directory **Exasim/examples** with Julia, type the following line and hit return
-
-```
-   julia> include("pdeapp.jl")
-```
-
-To run any example with Python,  type the following line and hit return
-
-```
-   > > > exec(open("pdeapp.py").read())
-```
-
-To run any example with Matlab, type the following line and hit return
-
-```
-   > >  pdeapp
-```
-
-Exasim produces two folders in the `Exasim/build` directory. The `datain` folder contains input files which store the master, mesh and initial solution. The `dataout` folder contains the output files which store the numerical solution of the PDE model defined in the `pdeapp` script.
-
-## Header-only template-library authoring path (new)
-
-In addition to the existing `pdemodel.txt` + `text2code` codegen
-workflow, Exasim now supports a **header-only template-library** path
-where you write the PDE math directly as a C++ struct with
-`KOKKOS_INLINE_FUNCTION static` pointwise methods, and instantiate
-the FEM internals on it as `exasim::CSolution<MyModel>`. No DSL, no
-codegen, no autodiff — plain pointwise math + hand-written Jacobians.
-
-Minimum consumer (after `cmake --install build --prefix /opt/exasim`):
-
-```cmake
-option(EXASIM_MPI "Link the MPI-enabled Exasim preprocessing library" ON)
-option(EXASIM_GPU "Link the GPU-enabled Exasim preprocessing library" OFF)
-
-find_package(Exasim REQUIRED)
-
-set(EXASIM_APP_LIBRARY_TARGET Exasim::cpuprelib)
-if(EXASIM_MPI)
-  set(EXASIM_APP_LIBRARY_TARGET Exasim::cpumpiprelib)
-endif()
-if(EXASIM_GPU)
-  if(EXASIM_MPI)
-    set(EXASIM_APP_LIBRARY_TARGET Exasim::gpumpiprelib)
-  else()
-    set(EXASIM_APP_LIBRARY_TARGET Exasim::gpuprelib)
-  endif()
-endif()
-
-add_executable(exasimapp main.cpp)
-target_include_directories(exasimapp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(exasimapp PRIVATE _KOKKOSKERNEL)
-if(EXASIM_MPI)
-  target_compile_definitions(exasimapp PRIVATE _MPI)
-endif()
-target_link_libraries(exasimapp PRIVATE Exasim::headers ${EXASIM_APP_LIBRARY_TARGET})
-```
-
-```cpp
-#include "ExasimSolverSetup.hpp"
-#include "my_model.hpp"
-#include "modelprovider.hpp"
-
-int main(int argc, char** argv)
-{
-#ifdef HAVE_MPI
-    MPI_Comm comm = MPI_COMM_WORLD;
-#else
-    MPI_Comm comm = MPI_COMM_NULL;
-#endif
-
-    ExasimSolver solver;
-    return RunExasimSolver(solver, argc, argv, comm);
-}
-```
-
-Documentation lives under [`docs/`](docs/) — start at
-[`docs/README.md`](docs/README.md) for the table of contents.
-
-Quick pointers:
-
-- [`tutorial/`](tutorial/) — solve Poisson 2D through every supported path; the worked walkthrough for picking among the PDE × Solver × Mesh combinations
-- [`docs/00-introduction.md`](docs/00-introduction.md) — what Exasim is and how the pieces fit together
-- [`docs/01-installation.md`](docs/01-installation.md) — per-platform install (macOS, Linux CPU, Linux + NVIDIA, Linux + AMD)
-- [`docs/02-model-contract.md`](docs/02-model-contract.md) — full reference for the `Model` C++ struct that the templated FEM internals consume
-- [`docs/03-internals/`](docs/03-internals/) — test harness, baseline format, architecture
-
-The legacy `pdemodel.txt` + `text2code` + `cput2cEXASIM` workflow stays
-fully supported. text2code now also emits a `my_model.hpp` for the
-templated path; both authoring paths produce the same struct shape and
-share one runtime body via `exasim::run<M>(argc, argv)`.
+See the [installation docs](docs/install/index.md) for prerequisites, all
+configure options, and HPC instructions (Frontier, Tuolumne, generic clusters),
+and [Testing](docs/internals/testing.md) / `tests/README.md` for the test suite.
 
 ## Publications
 [1] Vila-Pérez, J., Van Heyningen, R. L., Nguyen, N.-C., & Peraire, J. (2022). Exasim: Generating discontinuous Galerkin codes for numerical solutions of partial differential equations on graphics processors. SoftwareX, 20, 101212. https://doi.org/10.1016/j.softx.2022.101212

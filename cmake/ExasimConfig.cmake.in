@@ -1,5 +1,48 @@
 @PACKAGE_INIT@
 
+# Snapshot our own install prefix immediately. The package-init block sets
+# PACKAGE_PREFIX_DIR to THIS package's prefix, but a nested find_dependency()
+# below (e.g. Kokkos, whose own *Config.cmake has its own package-init block) clobbers
+# the variable with its prefix. The Exasim_* paths set further down must derive
+# from Exasim's prefix, not whatever the last dependency left behind, so we
+# capture it here before any find_dependency() runs.
+set(_Exasim_PACKAGE_PREFIX_DIR "${PACKAGE_PREFIX_DIR}")
+
+# ---- Git provenance baked in at build time ---------------------------------
+# The commit + branch this package was built from. These are always defined;
+# they read "unknown" if Exasim was configured outside a git checkout.
+set(Exasim_GIT_COMMIT "@EXASIM_GIT_COMMIT@")
+set(Exasim_GIT_BRANCH "@EXASIM_GIT_BRANCH@")
+
+# Optional provenance pinning. A consumer may require a specific commit and/or
+# branch BEFORE find_package(); each requirement is independent and unset ones
+# are not checked:
+#
+#     set(Exasim_REQUIRE_COMMIT 2bd2dce1)   # full hash, or an abbreviated prefix
+#     set(Exasim_REQUIRE_BRANCH master)
+#     find_package(Exasim REQUIRED)
+#
+# A mismatch reports the package as not found via Exasim_NOT_FOUND_MESSAGE: with
+# REQUIRED this is a fatal error, otherwise Exasim_FOUND is simply left FALSE.
+if(DEFINED Exasim_REQUIRE_COMMIT AND NOT Exasim_REQUIRE_COMMIT STREQUAL "")
+  # Prefix match so an abbreviated hash validates against the full one.
+  string(FIND "${Exasim_GIT_COMMIT}" "${Exasim_REQUIRE_COMMIT}" _exasim_commit_pos)
+  if(NOT _exasim_commit_pos EQUAL 0)
+    set(Exasim_FOUND FALSE)
+    set(Exasim_NOT_FOUND_MESSAGE
+      "Exasim was built from commit ${Exasim_GIT_COMMIT}, but commit '${Exasim_REQUIRE_COMMIT}' was required (set Exasim_REQUIRE_COMMIT).")
+    return()
+  endif()
+endif()
+if(DEFINED Exasim_REQUIRE_BRANCH AND NOT Exasim_REQUIRE_BRANCH STREQUAL "")
+  if(NOT Exasim_GIT_BRANCH STREQUAL Exasim_REQUIRE_BRANCH)
+    set(Exasim_FOUND FALSE)
+    set(Exasim_NOT_FOUND_MESSAGE
+      "Exasim was built from branch '${Exasim_GIT_BRANCH}', but branch '${Exasim_REQUIRE_BRANCH}' was required (set Exasim_REQUIRE_BRANCH).")
+    return()
+  endif()
+endif()
+
 # ExasimConfig.cmake.in — installed CMake config for Exasim.
 #
 # Downstream consumer:
@@ -19,6 +62,14 @@
 #   - Exasim::gpumpilib    (libgpumpiEXASIM.a, when built)
 #   - Exasim::gpuprelib    (libgpupreEXASIM.a, when built)
 #   - Exasim::gpumpiprelib (libgpumpipreEXASIM.a, when built)
+#   - Exasim::HelmholtzModelsserial / HelmholtzModelscuda /
+#     HelmholtzModelship (the archive matching the configured backend)
+#   - Exasim::HelmholtzModels (compatibility selector for a single requested
+#     backend)
+#   - Exasim::LinearElasticityModelsserial / LinearElasticityModelscuda /
+#     LinearElasticityModelship (the archive matching the configured backend)
+#   - Exasim::LinearElasticityModels (compatibility selector for a single
+#     requested backend)
 #
 # Each exported library target carries the transitive link interface of its
 # solver variant. Kokkos is always required; MPI is required whenever any
@@ -27,6 +78,37 @@
 include(CMakeFindDependencyMacro)
 
 set(_EXASIM_KOKKOS_DIR "@Kokkos_DIR@")
+if(DEFINED Kokkos_DIR AND NOT Kokkos_DIR STREQUAL "")
+  set(_EXASIM_KOKKOS_DIR "${Kokkos_DIR}")
+endif()
+set(_EXASIM_REQUESTS_GPU_VARIANT FALSE)
+foreach(_c ${Exasim_FIND_COMPONENTS})
+  if(_c STREQUAL "gpu" OR _c STREQUAL "gpumpi")
+    set(_EXASIM_REQUESTS_GPU_VARIANT TRUE)
+  endif()
+endforeach()
+if(NOT DEFINED Kokkos_DIR)
+  if(_EXASIM_REQUESTS_GPU_VARIANT)
+    set(_EXASIM_KOKKOS_CANDIDATES)
+    if(@EXASIM_HIP@)
+      list(APPEND _EXASIM_KOKKOS_CANDIDATES
+        "${_Exasim_PACKAGE_PREFIX_DIR}/deps/kokkos/buildhip")
+    endif()
+    list(APPEND _EXASIM_KOKKOS_CANDIDATES
+      "${_Exasim_PACKAGE_PREFIX_DIR}/deps/kokkos/buildcuda"
+      "${_Exasim_PACKAGE_PREFIX_DIR}/deps/kokkos/buildhip")
+  else()
+    set(_EXASIM_KOKKOS_CANDIDATES
+      "${_Exasim_PACKAGE_PREFIX_DIR}/deps/kokkos/buildserial")
+  endif()
+  foreach(_kokkos_candidate ${_EXASIM_KOKKOS_CANDIDATES})
+    if(EXISTS "${_kokkos_candidate}/KokkosConfig.cmake"
+       OR EXISTS "${_kokkos_candidate}/lib/cmake/Kokkos/KokkosConfig.cmake")
+      set(_EXASIM_KOKKOS_DIR "${_kokkos_candidate}")
+      break()
+    endif()
+  endforeach()
+endif()
 if(NOT TARGET Kokkos::kokkos)
   if(EXISTS "${_EXASIM_KOKKOS_DIR}/KokkosConfig.cmake")
     find_package(Kokkos REQUIRED CONFIG
@@ -45,5 +127,296 @@ if(@EXASIM_PACKAGE_HAS_MPI@)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/ExasimTargets.cmake")
+
+function(_exasim_import_archive target archive)
+  if(TARGET ${target} OR NOT EXISTS "${archive}")
+    return()
+  endif()
+  add_library(${target} STATIC IMPORTED)
+  set_target_properties(${target} PROPERTIES
+    IMPORTED_LOCATION "${archive}"
+    IMPORTED_LINK_INTERFACE_LANGUAGES "CXX")
+endfunction()
+
+function(_exasim_append_existing_archives outvar)
+  set(_libs "${${outvar}}")
+  foreach(_archive ${ARGN})
+    if(EXISTS "${_Exasim_PACKAGE_PREFIX_DIR}/lib/${_archive}")
+      list(APPEND _libs "${_Exasim_PACKAGE_PREFIX_DIR}/lib/${_archive}")
+    endif()
+  endforeach()
+  set(${outvar} "${_libs}" PARENT_SCOPE)
+endfunction()
+
+function(_exasim_append_target_property target property)
+  get_target_property(_existing ${target} ${property})
+  if(NOT _existing)
+    set(_existing)
+  endif()
+  set(_merged ${_existing} ${ARGN})
+  list(REMOVE_DUPLICATES _merged)
+  set_target_properties(${target} PROPERTIES
+    ${property} "${_merged}")
+endfunction()
+
+function(_exasim_set_archive_interface target backend is_mpi is_pre)
+  if(NOT TARGET ${target})
+    return()
+  endif()
+  find_dependency(BLAS REQUIRED)
+  find_dependency(LAPACK REQUIRED)
+  set(_libs Exasim::headers Kokkos::kokkos ${BLAS_LIBRARIES} ${LAPACK_LIBRARIES})
+  set(_defs)
+  if(${is_mpi})
+    find_dependency(MPI REQUIRED)
+    list(APPEND _defs _MPI)
+    list(APPEND _libs MPI::MPI_CXX)
+  endif()
+  if(${is_pre})
+    list(APPEND _defs _KOKKOSKERNEL)
+  endif()
+  if("${backend}" STREQUAL "cuda")
+    if(TARGET Exasim::HelmholtzModelscuda)
+      list(APPEND _libs Exasim::HelmholtzModelscuda)
+    endif()
+    if(TARGET Exasim::LinearElasticityModelscuda)
+      list(APPEND _libs Exasim::LinearElasticityModelscuda)
+    endif()
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.17)
+      find_dependency(CUDAToolkit REQUIRED)
+      list(APPEND _libs CUDA::cudart_static CUDA::cublas)
+    else()
+      find_dependency(CUDA REQUIRED)
+      list(APPEND _libs ${CUDA_LIBRARIES} ${CUDA_CUBLAS_LIBRARIES})
+    endif()
+    list(APPEND _defs _CUDA)
+    if(NOT ${is_pre})
+      list(APPEND _libs Exasim::builtinmodelcuda)
+    endif()
+  elseif("${backend}" STREQUAL "hip")
+    if(TARGET Exasim::HelmholtzModelship)
+      list(APPEND _libs Exasim::HelmholtzModelship)
+    endif()
+    if(TARGET Exasim::LinearElasticityModelship)
+      list(APPEND _libs Exasim::LinearElasticityModelship)
+    endif()
+    find_dependency(HIP REQUIRED)
+    find_dependency(rocBLAS REQUIRED)
+    find_dependency(hipBLAS REQUIRED)
+    list(APPEND _defs _HIP)
+    list(APPEND _libs hipblas rocblas ${HIP_LIBRARIES})
+    if(NOT ${is_pre})
+      list(APPEND _libs Exasim::builtinmodelhip)
+    endif()
+  else()
+    if(TARGET Exasim::HelmholtzModelsserial)
+      list(APPEND _libs Exasim::HelmholtzModelsserial)
+    endif()
+    if(TARGET Exasim::LinearElasticityModelsserial)
+      list(APPEND _libs Exasim::LinearElasticityModelsserial)
+    endif()
+    if(NOT ${is_pre})
+      list(APPEND _libs Exasim::builtinmodelserial)
+    endif()
+  endif()
+  _exasim_append_existing_archives(_libs libparmetis.a libmetis.a libGKlib.a)
+  _exasim_append_target_property(${target} INTERFACE_COMPILE_DEFINITIONS ${_defs})
+  _exasim_append_target_property(${target} INTERFACE_LINK_LIBRARIES ${_libs})
+endfunction()
+
+set(_exasim_helmholtz_compat_target "")
+set(_exasim_linear_elasticity_compat_target "")
+macro(_exasim_select_helmholtz_compat candidate)
+  if(_exasim_helmholtz_compat_target STREQUAL "")
+    set(_exasim_helmholtz_compat_target "${candidate}")
+  elseif(NOT _exasim_helmholtz_compat_target STREQUAL "${candidate}")
+    set(_exasim_helmholtz_compat_target "MULTIPLE")
+  endif()
+endmacro()
+macro(_exasim_select_linear_elasticity_compat candidate)
+  if(_exasim_linear_elasticity_compat_target STREQUAL "")
+    set(_exasim_linear_elasticity_compat_target "${candidate}")
+  elseif(NOT _exasim_linear_elasticity_compat_target STREQUAL "${candidate}")
+    set(_exasim_linear_elasticity_compat_target "MULTIPLE")
+  endif()
+endmacro()
+
+foreach(_c ${Exasim_FIND_COMPONENTS})
+  if(_c STREQUAL "cpu")
+    _exasim_import_archive(Exasim::HelmholtzModelsserial
+      "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libHelmholtzModelsserial.a")
+    _exasim_select_helmholtz_compat(Exasim::HelmholtzModelsserial)
+    _exasim_import_archive(Exasim::LinearElasticityModelsserial
+      "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libLinearElasticityModelsserial.a")
+    _exasim_select_linear_elasticity_compat(Exasim::LinearElasticityModelsserial)
+    _exasim_import_archive(Exasim::builtinmodelserial "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libbuiltinmodelserial.a")
+    _exasim_import_archive(Exasim::cpulib "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libcpuEXASIM.a")
+    _exasim_import_archive(Exasim::cpuprelib "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libcpupreEXASIM.a")
+    _exasim_set_archive_interface(Exasim::cpulib serial FALSE FALSE)
+    _exasim_set_archive_interface(Exasim::cpuprelib serial FALSE TRUE)
+  elseif(_c STREQUAL "cpumpi")
+    _exasim_import_archive(Exasim::HelmholtzModelsserial
+      "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libHelmholtzModelsserial.a")
+    _exasim_select_helmholtz_compat(Exasim::HelmholtzModelsserial)
+    _exasim_import_archive(Exasim::LinearElasticityModelsserial
+      "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libLinearElasticityModelsserial.a")
+    _exasim_select_linear_elasticity_compat(Exasim::LinearElasticityModelsserial)
+    _exasim_import_archive(Exasim::builtinmodelserial "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libbuiltinmodelserial.a")
+    _exasim_import_archive(Exasim::cpumpilib "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libcpumpiEXASIM.a")
+    _exasim_import_archive(Exasim::cpumpiprelib "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libcpumpipreEXASIM.a")
+    _exasim_set_archive_interface(Exasim::cpumpilib serial TRUE FALSE)
+    _exasim_set_archive_interface(Exasim::cpumpiprelib serial TRUE TRUE)
+  elseif(_c STREQUAL "gpu" OR _c STREQUAL "gpumpi")
+    if(EXISTS "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libbuiltinmodelcuda.a")
+      set(_exasim_gpu_backend cuda)
+      _exasim_import_archive(Exasim::builtinmodelcuda "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libbuiltinmodelcuda.a")
+      _exasim_import_archive(Exasim::HelmholtzModelscuda
+        "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libHelmholtzModelscuda.a")
+      _exasim_select_helmholtz_compat(Exasim::HelmholtzModelscuda)
+      _exasim_import_archive(Exasim::LinearElasticityModelscuda
+        "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libLinearElasticityModelscuda.a")
+      _exasim_select_linear_elasticity_compat(Exasim::LinearElasticityModelscuda)
+    elseif(EXISTS "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libbuiltinmodelhip.a")
+      set(_exasim_gpu_backend hip)
+      _exasim_import_archive(Exasim::builtinmodelhip "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libbuiltinmodelhip.a")
+      _exasim_import_archive(Exasim::HelmholtzModelship
+        "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libHelmholtzModelship.a")
+      _exasim_select_helmholtz_compat(Exasim::HelmholtzModelship)
+      _exasim_import_archive(Exasim::LinearElasticityModelship
+        "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libLinearElasticityModelship.a")
+      _exasim_select_linear_elasticity_compat(Exasim::LinearElasticityModelship)
+    else()
+      set(_exasim_gpu_backend "")
+    endif()
+    if(NOT _exasim_gpu_backend STREQUAL "")
+      _exasim_import_archive(Exasim::gpulib "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libgpuEXASIM.a")
+      _exasim_import_archive(Exasim::gpuprelib "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libgpupreEXASIM.a")
+      _exasim_import_archive(Exasim::gpumpilib "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libgpumpiEXASIM.a")
+      _exasim_import_archive(Exasim::gpumpiprelib "${_Exasim_PACKAGE_PREFIX_DIR}/lib/libgpumpipreEXASIM.a")
+      if(_c STREQUAL "gpu")
+        _exasim_set_archive_interface(Exasim::gpulib ${_exasim_gpu_backend} FALSE FALSE)
+        _exasim_set_archive_interface(Exasim::gpuprelib ${_exasim_gpu_backend} FALSE TRUE)
+      else()
+        _exasim_set_archive_interface(Exasim::gpumpilib ${_exasim_gpu_backend} TRUE FALSE)
+        _exasim_set_archive_interface(Exasim::gpumpiprelib ${_exasim_gpu_backend} TRUE TRUE)
+      endif()
+    endif()
+  endif()
+endforeach()
+
+if(_exasim_helmholtz_compat_target STREQUAL "")
+  if(@EXASIM_CUDA@)
+    set(_exasim_helmholtz_compat_target Exasim::HelmholtzModelscuda)
+  elseif(@EXASIM_HIP@)
+    set(_exasim_helmholtz_compat_target Exasim::HelmholtzModelship)
+  else()
+    set(_exasim_helmholtz_compat_target Exasim::HelmholtzModelsserial)
+  endif()
+endif()
+
+if(_exasim_linear_elasticity_compat_target STREQUAL "")
+  if(@EXASIM_CUDA@)
+    set(_exasim_linear_elasticity_compat_target Exasim::LinearElasticityModelscuda)
+  elseif(@EXASIM_HIP@)
+    set(_exasim_linear_elasticity_compat_target Exasim::LinearElasticityModelship)
+  else()
+    set(_exasim_linear_elasticity_compat_target Exasim::LinearElasticityModelsserial)
+  endif()
+endif()
+if(NOT _exasim_linear_elasticity_compat_target STREQUAL "MULTIPLE"
+   AND TARGET ${_exasim_linear_elasticity_compat_target}
+   AND NOT TARGET Exasim::LinearElasticityModels)
+  add_library(Exasim::LinearElasticityModels INTERFACE IMPORTED)
+  set_target_properties(Exasim::LinearElasticityModels PROPERTIES
+    INTERFACE_LINK_LIBRARIES "${_exasim_linear_elasticity_compat_target}")
+endif()
+if(NOT _exasim_helmholtz_compat_target STREQUAL "MULTIPLE"
+   AND TARGET ${_exasim_helmholtz_compat_target}
+   AND NOT TARGET Exasim::HelmholtzModels)
+  add_library(Exasim::HelmholtzModels INTERFACE IMPORTED)
+  set_target_properties(Exasim::HelmholtzModels PROPERTIES
+    INTERFACE_LINK_LIBRARIES "${_exasim_helmholtz_compat_target}")
+endif()
+
+# ---- External built-in model support paths ---------------------------------
+# Available after find_package(Exasim); consumed by ExasimExternalModel.cmake.
+#   Exasim_ROOT             — install prefix
+#   Exasim_TEXT2CODE_ROOT   — root that text2code expects for backend/ headers;
+#                             text2code looks for $exasimpath/backend/... which
+#                             in an installed package lives under include/, so
+#                             this points to $prefix/include.
+#   Exasim_BUILTIN_DIR      — installed backend/Model/BuiltIn/ (model.hpp/model.cpp)
+#   Exasim_CMAKE_DIR        — directory of this file (ExternalModelProvider.cpp.in)
+#   Exasim_TEXT2CODE        — installed text2code binary (may not exist if not built)
+set(Exasim_ROOT             "${_Exasim_PACKAGE_PREFIX_DIR}")
+set(Exasim_TEXT2CODE_ROOT   "${_Exasim_PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_INCLUDEDIR@")
+set(Exasim_BUILTIN_DIR      "${_Exasim_PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_INCLUDEDIR@/backend/Model/BuiltIn")
+set(Exasim_CMAKE_DIR        "${CMAKE_CURRENT_LIST_DIR}")
+set(Exasim_ENZYME           "@EXASIM_ENZYME@")
+set(Exasim_TEXT2CODE        "${_Exasim_PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_BINDIR@/text2code")
+# Consumers of Exasim::headers know the prefix they were built against, so
+# RunText2CodeApp finds <prefix>/bin/text2code without EXASIM_TEXT2CODE_EXECUTABLE.
+if(TARGET Exasim::headers)
+  set_property(TARGET Exasim::headers APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS
+    "EXASIM_INSTALL_PREFIX=\"${_Exasim_PACKAGE_PREFIX_DIR}\"")
+endif()
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/ExasimExternalModel.cmake")
+  include("${CMAKE_CURRENT_LIST_DIR}/ExasimExternalModel.cmake")
+endif()
+
+# ---- Variant selection via components --------------------------------------
+# Instead of branching on options to pick a target name, consumers request a
+# variant:
+#
+#     find_package(Exasim REQUIRED COMPONENTS cpumpi)
+#     target_link_libraries(app PRIVATE
+#         Exasim::headers Exasim::pre Exasim::builtinmodel)
+#
+# Components: cpu, cpumpi, gpu, gpumpi. The package resolves the request to the
+# concrete exported targets and provides the stable chooser targets Exasim::pre
+# (selected preprocessing library) and Exasim::builtinmodel (matching built-in
+# model library). A requested variant that was not built into this install fails
+# loudly via check_required_components(). Plain find_package(Exasim) with no
+# COMPONENTS still exposes every built target by its explicit name.
+set(_exasim_pre_cpu    Exasim::cpuprelib)
+set(_exasim_pre_cpumpi Exasim::cpumpiprelib)
+set(_exasim_pre_gpu    Exasim::gpuprelib)
+set(_exasim_pre_gpumpi Exasim::gpumpiprelib)
+set(_exasim_bm_cpu     Exasim::builtinmodelserial)
+set(_exasim_bm_cpumpi  Exasim::builtinmodelserial)
+if(@EXASIM_HIP@)
+  set(_exasim_bm_gpu     Exasim::builtinmodelhip)
+  set(_exasim_bm_gpumpi  Exasim::builtinmodelhip)
+else()
+  set(_exasim_bm_gpu     Exasim::builtinmodelcuda)
+  set(_exasim_bm_gpumpi  Exasim::builtinmodelcuda)
+endif()
+
+foreach(_c ${Exasim_FIND_COMPONENTS})
+  if(_c STREQUAL "petsc")
+    # Optional PETSc shim (Exasim::petsc, <exasim/petsc.hpp>): present only if PETSc was found
+    # when Exasim was built. The consumer still finds + links its own PETSc.
+    if(TARGET Exasim::petsc)
+      set(Exasim_petsc_FOUND TRUE)
+    else()
+      set(Exasim_petsc_FOUND FALSE)
+    endif()
+  elseif(DEFINED _exasim_pre_${_c} AND TARGET ${_exasim_pre_${_c}})
+    set(Exasim_${_c}_FOUND TRUE)
+    # First requested variant defines the chooser targets (single-variant case).
+    if(NOT TARGET Exasim::pre)
+      add_library(Exasim::pre INTERFACE IMPORTED)
+      set_target_properties(Exasim::pre PROPERTIES
+        INTERFACE_LINK_LIBRARIES "${_exasim_pre_${_c}}")
+    endif()
+    if(TARGET ${_exasim_bm_${_c}} AND NOT TARGET Exasim::builtinmodel)
+      add_library(Exasim::builtinmodel INTERFACE IMPORTED)
+      set_target_properties(Exasim::builtinmodel PROPERTIES
+        INTERFACE_LINK_LIBRARIES "${_exasim_bm_${_c}}")
+    endif()
+  else()
+    set(Exasim_${_c}_FOUND FALSE)
+  endif()
+endforeach()
 
 check_required_components(Exasim)

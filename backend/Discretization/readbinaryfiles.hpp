@@ -62,6 +62,8 @@
 #include <mutation++.h>
 #endif
 
+#include "appstruct_materialdatabase.hpp"
+
 inline void readappstruct(std::string filename, appstruct &app)
 {
     // Open file to read
@@ -73,11 +75,47 @@ inline void readappstruct(std::string filename, appstruct &app)
     //printf("Read app struct from files...\n");   
     
     /* Read data to app structure */            
-    app.lsize = readiarrayfromdouble(in, 1);
-    app.nsize = readiarrayfromdouble(in, app.lsize[0]);
+    double rawLsize = 0.0;
+    in.read(reinterpret_cast<char*>(&rawLsize), sizeof(double));
+    if (!in || !std::isfinite(rawLsize) || rawLsize < 16.0 ||
+        std::floor(rawLsize) != rawLsize ||
+        rawLsize > static_cast<double>(std::numeric_limits<Int>::max()))
+        error("invalid app.bin size-table length");
+    const std::streampos sizeTableStart = in.tellg();
+    in.seekg(0, std::ios::end);
+    const std::streampos fileEnd = in.tellg();
+    in.seekg(sizeTableStart);
+    if (sizeTableStart < 0 || fileEnd < sizeTableStart ||
+        static_cast<std::uintmax_t>(rawLsize) >
+            static_cast<std::uintmax_t>(fileEnd - sizeTableStart) / sizeof(double))
+        error("invalid app.bin size-table length");
+    TemplateMalloc(&app.lsize, 1, 1);
+    app.lsize[0] = static_cast<Int>(rawLsize);
+    std::vector<double> rawNsize(static_cast<std::size_t>(app.lsize[0]));
+    in.read(reinterpret_cast<char*>(rawNsize.data()),
+            static_cast<std::streamsize>(rawNsize.size() * sizeof(double)));
+    if (!in) error("unable to read app.bin size table");
+    TemplateMalloc(&app.nsize, app.lsize[0], 1);
+    for (std::size_t i = 0; i < rawNsize.size(); ++i) {
+        const double value = rawNsize[i];
+        if (!std::isfinite(value) || value < 0.0 || std::floor(value) != value ||
+            value > static_cast<double>(std::numeric_limits<Int>::max()))
+            error("invalid app.bin size-table value");
+        app.nsize[i] = static_cast<Int>(value);
+    }
+    // Keep the reserved extension slot so existing matching input layouts are unchanged.
+    if (app.lsize[0] > 24 && app.nsize[24] != 0)
+        error("generalized nonmatching interactions are not supported");
+    exasim::composite::validateBoundaryHeader(in, app.nsize[0]);
     app.ndims = readiarrayfromdouble(in, app.nsize[0]);
     app.flag = readiarrayfromdouble(in, app.nsize[1]);
     app.problem = readiarrayfromdouble(in, app.nsize[2]);
+    if (app.nsize[2] > 34 && app.problem[34] != 0)
+        error("nonmatching interfaces are not supported; interfacetype must be 0");
+    app.modelnumber = app.flag[12];
+    app.frontendgenerated = (app.nsize[1] > 20) ? app.flag[20] : 0;
+    if ((app.builtinmodelID > 0) && ((app.frontendgenerated == 0) || (app.modelnumber <= 0)))
+        app.modelnumber = app.builtinmodelID;
     readarray(in, &app.uinf, app.nsize[3]);
     readarray(in, &app.dt, app.nsize[4]);                
     readarray(in, &app.factor, app.nsize[5]);       
@@ -90,8 +128,24 @@ inline void readappstruct(std::string filename, appstruct &app)
     app.vindx = readiarrayfromdouble(in, app.nsize[12]);
     readarray(in, &app.dae_dt, app.nsize[13]);   
     app.interfacefluxmap = readiarrayfromdouble(in, app.nsize[14]);
-    readarray(in, &app.avparam, app.nsize[15]);   
-    
+    readarray(in, &app.avparam, app.nsize[15]);
+    const Int szwmModelIDs = (app.lsize[0] > 16) ? app.nsize[16] : 0;
+    const Int szwmBoundaries = (app.lsize[0] > 17) ? app.nsize[17] : 0;
+    const Int szwmDistances = (app.lsize[0] > 18) ? app.nsize[18] : 0;
+    const Int szavfilterparam = (app.lsize[0] > 19) ? app.nsize[19] : 0;
+    const Int szmeshadaptparam = (app.lsize[0] > 20) ? app.nsize[20] : 0;
+    const Int szmeshadaptbcs = (app.lsize[0] > 21) ? app.nsize[21] : 0;
+    const Int szdistanceboundaryconditions = (app.lsize[0] > 22) ? app.nsize[22] : 0;
+    const Int szbououtparam = (app.lsize[0] > 23) ? app.nsize[23] : 0;
+    const Int szinteractions = 0; // Reserved binary-format slot.
+    if (szwmModelIDs > 0) app.wmModelIDs = readiarrayfromdouble(in, szwmModelIDs);
+    if (szwmBoundaries > 0) app.wmBoundaries = readiarrayfromdouble(in, szwmBoundaries);
+    if (szwmDistances > 0) readarray(in, &app.wmDistances, szwmDistances);
+    if (szavfilterparam > 0) readarray(in, &app.avfilterparam, szavfilterparam);
+    if (szmeshadaptparam > 0) readarray(in, &app.meshadaptparam, szmeshadaptparam);
+    if (szmeshadaptbcs > 0) app.meshadaptbcs = readiarrayfromdouble(in, szmeshadaptbcs);
+    if (szdistanceboundaryconditions > 0) app.distanceboundaryconditions = readiarrayfromdouble(in, szdistanceboundaryconditions);
+    if (szbououtparam > 0) app.bououtparam = readiarrayfromdouble(in, szbououtparam);
     app.szflag = app.nsize[1];
     app.szproblem = app.nsize[2];
     app.szuinf = app.nsize[3];
@@ -107,6 +161,15 @@ inline void readappstruct(std::string filename, appstruct &app)
     app.szdae_dt = app.nsize[13];
     app.szinterfacefluxmap = app.nsize[14];
     app.szavparam = app.nsize[15];
+    app.szwmModelIDs = szwmModelIDs;
+    app.szwmBoundaries = szwmBoundaries;
+    app.szwmDistances = szwmDistances;
+    app.szavfilterparam = szavfilterparam;
+    app.szmeshadaptparam = szmeshadaptparam;
+    app.szmeshadaptbcs = szmeshadaptbcs;
+    app.szdistanceboundaryconditions = szdistanceboundaryconditions;
+    app.szbououtparam = szbououtparam;
+    app.szinteractions = szinteractions;
 
     #ifdef HAVE_MPP
         char a[50];
@@ -132,9 +195,9 @@ inline void readappstruct(std::string filename, appstruct &app)
     #endif 
 
     Int i, ncu, ncq, ncw;
-    ncu = app.ndims[6];// number of compoments of (u)
-    ncq = app.ndims[7];// number of compoments of (q)
-    ncw = app.ndims[13];// number of compoments of (w)
+    ncu = app.ndims[AppNdims::ncu];// number of compoments of (u)
+    ncq = app.ndims[AppNdims::ncq];// number of compoments of (q)
+    ncw = app.ndims[AppNdims::ncw];// number of compoments of (w)
     
     if (ncu>0) {
         app.fc_u = (dstype*) malloc(sizeof(dstype)*ncu);
@@ -199,10 +262,36 @@ inline void writeappstruct(std::string filename, appstruct &app)
     writearray(out, app.stgparam, app.nsize[10]);      
     writeiarraytodouble(out, app.stgib, app.nsize[11]);
     writeiarraytodouble(out, app.vindx, app.nsize[12]);
-    writearray(out, app.dae_dt, app.nsize[13]);        
+    writearray(out, app.dae_dt, app.nsize[13]);
+    writeiarraytodouble(out, app.interfacefluxmap, app.nsize[14]);
+    writearray(out, app.avparam, app.nsize[15]);
+    if (app.lsize[0] > 16) writeiarraytodouble(out, app.wmModelIDs, app.nsize[16]);
+    if (app.lsize[0] > 17) writeiarraytodouble(out, app.wmBoundaries, app.nsize[17]);
+    if (app.lsize[0] > 18) writearray(out, app.wmDistances, app.nsize[18]);
+    if (app.lsize[0] > 19) writearray(out, app.avfilterparam, app.nsize[19]);
+    if (app.lsize[0] > 20) writearray(out, app.meshadaptparam, app.nsize[20]);
+    if (app.lsize[0] > 21) writeiarraytodouble(out, app.meshadaptbcs, app.nsize[21]);
+    if (app.lsize[0] > 22) writeiarraytodouble(out, app.distanceboundaryconditions, app.nsize[22]);
+    if (app.lsize[0] > 23) writeiarraytodouble(out, app.bououtparam, app.nsize[23]);
+    if (app.lsize[0] > 24) writeiarraytodouble(out, app.interactions, app.nsize[24]);
     
     // Close file:
     out.close();
+}
+
+inline void readmaterialdatabase(std::string filename, appstruct &app)
+{
+    try {
+        exasim::materials::detail::readMaterialDatabaseIntoAppStruct(filename, app);
+    } catch (const std::exception& e) {
+        error(std::string(e.what()));
+    }
+}
+
+inline bool materialdatabase_fileexists(std::string filename)
+{
+    std::ifstream in(filename.c_str(), std::ios::in | std::ios::binary);
+    return static_cast<bool>(in);
 }
 
 inline void readmasterstruct(std::string filename, masterstruct &master)
@@ -516,14 +605,14 @@ inline void readsolstruct(std::string filename, solstruct &sol, appstruct &app, 
     
     //printf("Read sol struct from files...\n");  
 
-    //dstype *tmp; // = (dstype*) malloc (sizeof (dstype)*common.nge*common.nco*common.ne);
+    //dstype *tmp; // = (dstype*) malloc (sizeof (dstype)*common.grid.nge*common.components.nco*common.meshsizes.ne);
     Int npe = master.ndims[5];
     Int npf = master.ndims[6];
-    Int nc = app.ndims[5];
-    Int ncu = app.ndims[6];
-    Int nco = app.ndims[9];
-    Int ncx = app.ndims[11];
-    Int ncw = app.ndims[13];
+    Int nc = app.ndims[AppNdims::nc];
+    Int ncu = app.ndims[AppNdims::ncu];
+    Int nco = app.ndims[AppNdims::nco];
+    Int ncx = app.ndims[AppNdims::ncx];
+    Int ncw = app.ndims[AppNdims::ncw];
     
     sol.lsize = readiarrayfromdouble(in, 1);
     sol.nsize = readiarrayfromdouble(in, sol.lsize[0]);
@@ -639,6 +728,22 @@ inline void readInput(appstruct &app, masterstruct &master, meshstruct &mesh, so
     app.comm[0] = mpirank;
     app.comm[1] = mpiprocs;
     app.szcomm = 2;
+
+    std::string filematerialdb = filein + "materialdatabase.bin";
+    if (materialdatabase_fileexists(filematerialdb)) {
+        if (mpirank==0) printf("Reading material database from binary files \n");
+        readmaterialdatabase(filematerialdb, app);
+        if (mpirank == 0) {
+            printf("Finished constructing material mesh: "
+                   "nstate = %ld, nprop = %ld, porder = %ld, "
+                   "elements = %ld, nodes/element = %ld\n",
+                   static_cast<long>(app.materialdb_nstate),
+                   static_cast<long>(app.materialdb_nprop),
+                   static_cast<long>(app.materialdb_porder),
+                   static_cast<long>(app.materialdb_ne),
+                   static_cast<long>(app.materialdb_npe));
+        }
+    }
                     
     // read meshsol structure
     if (mpiprocs>1) {     
@@ -693,4 +798,3 @@ inline void writeOutput(appstruct &app, masterstruct &master, meshstruct &mesh, 
 }
 
 #endif    
-

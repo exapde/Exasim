@@ -5,6 +5,7 @@ xdgfile = "xdg.bin";
 discretization = "hdg";
 platform = "cpu";
 
+builtinmodelID = 13;
 gendatain = 0;
 mpiprocs = 2;
 debugmode = 0;
@@ -16,8 +17,6 @@ pgauss = 6;
 torder = 1;
 nstage = 1;
 
-ncu = 1;
-ncw = 0;
 neb = 4096;
 nfb = 8192;
 

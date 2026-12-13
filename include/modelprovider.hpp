@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <cstdio>
+#include <cstdlib>
 #include "driver_abi.hpp"
 #include "modeldefaults.hpp"
+#include "exasim/enzyme_jvp.hpp"
 
 namespace kokkos_kernel_source {
 
@@ -22,14 +25,18 @@ using ::PdeModel;
 #include "kernels/KokkosFhat.hpp"
 #include "kernels/KokkosFbou.hpp"
 #include "kernels/KokkosUbou.hpp"
+#include "kernels/KokkosFbouJac.hpp"
+#include "kernels/KokkosUbouJac.hpp"
 #include "kernels/KokkosUhat.hpp"
 #include "kernels/KokkosStab.hpp"
 #include "kernels/KokkosSource.hpp"
+#include "kernels/KokkosMaterialstate.hpp"
 #include "kernels/KokkosVisScalars.hpp"
 #include "kernels/KokkosVisVectors.hpp"
 #include "kernels/KokkosVisTensors.hpp"
 #include "kernels/KokkosQoIvolume.hpp"
 #include "kernels/KokkosQoIboundary.hpp"
+#include "kernels/KokkosSurfaceQuantities.hpp"
 #include "kernels/KokkosSourcew.hpp"
 #include "kernels/KokkosOutput.hpp"
 #include "kernels/KokkosMonitor.hpp"
@@ -52,6 +59,7 @@ using ::PdeModel;
 
 #include "kernels/HdgFlux.hpp"
 #include "kernels/HdgSource.hpp"
+#include "kernels/HdgMaterialstate.hpp"
 #include "kernels/HdgSourcew.hpp"
 #include "kernels/HdgSourcewonly.hpp"
 #include "kernels/HdgFbou.hpp"
@@ -71,49 +79,87 @@ inline const ExasimDriverABI& getKokkosKernelExasimDriverABI()
         value.abi_version = kExasimDriverABIVersion;
         value.struct_size = sizeof(ExasimDriverABI);
 
-        value.KokkosFlux = &kokkos_kernel_source::KokkosFlux;
-        value.KokkosSource = &kokkos_kernel_source::KokkosSource;
-        value.KokkosSourcew = &kokkos_kernel_source::KokkosSourcew;
-        value.KokkosTdfunc = &kokkos_kernel_source::KokkosTdfunc;
-        value.KokkosAvfield = &kokkos_kernel_source::KokkosAvfield;
-        value.KokkosEoS = &kokkos_kernel_source::KokkosEoS;
-        value.KokkosEoSdu = &kokkos_kernel_source::KokkosEoSdu;
-        value.KokkosEoSdw = &kokkos_kernel_source::KokkosEoSdw;
-        value.KokkosFbou = &kokkos_kernel_source::KokkosFbou;
-        value.KokkosUbou = &kokkos_kernel_source::KokkosUbou;
-        value.KokkosFhat = &kokkos_kernel_source::KokkosFhat;
-        value.KokkosUhat = &kokkos_kernel_source::KokkosUhat;
-        value.KokkosStab = &kokkos_kernel_source::KokkosStab;
-        value.KokkosOutput = &kokkos_kernel_source::KokkosOutput;
-        value.KokkosMonitor = &kokkos_kernel_source::KokkosMonitor;
-        value.KokkosVisScalars = &kokkos_kernel_source::KokkosVisScalars;
-        value.KokkosVisVectors = &kokkos_kernel_source::KokkosVisVectors;
-        value.KokkosVisTensors = &kokkos_kernel_source::KokkosVisTensors;
-        value.KokkosQoIvolume = &kokkos_kernel_source::KokkosQoIvolume;
-        value.KokkosQoIboundary = &kokkos_kernel_source::KokkosQoIboundary;
+        value.ncu  = PdeModel::ncu;
+        value.nco  = PdeModel::nco;
+        value.ncw  = PdeModel::ncw;
+        value.nsca = PdeModel::nsca;
+        value.nvec = PdeModel::nvec;
+        value.nten = PdeModel::nten;
+        value.nsurf = PdeModel::nsurf;
+        value.nvqoi = PdeModel::nvqoi;
+        value.nmaterialstate = PdeModel::nmaterialstate;
+        value.nsurfq = exasim_model_nsurfq<PdeModel>::value;
 
-        value.KokkosInitu = &kokkos_kernel_source::KokkosInitu;
-        value.KokkosInitq = &kokkos_kernel_source::KokkosInitq;
-        value.KokkosInitudg = &kokkos_kernel_source::KokkosInitudg;
-        value.KokkosInitwdg = &kokkos_kernel_source::KokkosInitwdg;
-        value.KokkosInitodg = &kokkos_kernel_source::KokkosInitodg;
-        value.cpuInitu = &kokkos_kernel_source::cpuInitu;
-        value.cpuInitq = &kokkos_kernel_source::cpuInitq;
-        value.cpuInitudg = &kokkos_kernel_source::cpuInitudg;
-        value.cpuInitwdg = &kokkos_kernel_source::cpuInitwdg;
-        value.cpuInitodg = &kokkos_kernel_source::cpuInitodg;
+        value.GetModelSizes = [](int) -> ModelSizes {
+            return {PdeModel::ncu, PdeModel::nco, PdeModel::ncw,
+                    PdeModel::nsca, PdeModel::nvec, PdeModel::nten,
+                    PdeModel::nsurf, PdeModel::nvqoi,
+                    PdeModel::nmaterialstate, exasim_model_nsurfq<PdeModel>::value};
+        };
 
-        value.HdgFlux = &kokkos_kernel_source::HdgFlux;
-        value.HdgSource = &kokkos_kernel_source::HdgSource;
-        value.HdgSourcew = &kokkos_kernel_source::HdgSourcew;
-        value.HdgSourcewonly = &kokkos_kernel_source::HdgSourcewonly;
-        value.HdgEoS = &kokkos_kernel_source::HdgEoS;
-        value.HdgFbou = &kokkos_kernel_source::HdgFbou;
-        value.HdgFbouonly = &kokkos_kernel_source::HdgFbouonly;
-        value.HdgFint = &kokkos_kernel_source::HdgFint;
-        value.HdgFintonly = &kokkos_kernel_source::HdgFintonly;
-        value.HdgFext = &kokkos_kernel_source::HdgFext;
-        value.HdgFextonly = &kokkos_kernel_source::HdgFextonly;
+        value.volume.KokkosFlux = &kokkos_kernel_source::KokkosFlux;
+        value.volume.KokkosSource = &kokkos_kernel_source::KokkosSource;
+        value.volume.KokkosSourcew = &kokkos_kernel_source::KokkosSourcew;
+        value.volume.KokkosMaterialstate = &kokkos_kernel_source::KokkosMaterialstate;
+        value.volume.KokkosTdfunc = &kokkos_kernel_source::KokkosTdfunc;
+        value.volume.KokkosAvfield = &kokkos_kernel_source::KokkosAvfield;
+        value.eos.KokkosEoS = &kokkos_kernel_source::KokkosEoS;
+        value.eos.KokkosEoSdu = &kokkos_kernel_source::KokkosEoSdu;
+        value.eos.KokkosEoSdw = &kokkos_kernel_source::KokkosEoSdw;
+        value.boundary.KokkosFbou = &kokkos_kernel_source::KokkosFbou;
+        value.boundary.KokkosUbou = &kokkos_kernel_source::KokkosUbou;
+        value.boundary.KokkosFbouJac = &kokkos_kernel_source::KokkosFbouJac;
+        value.boundary.KokkosUbouJac = &kokkos_kernel_source::KokkosUbouJac;
+        value.iface.KokkosFhat = &kokkos_kernel_source::KokkosFhat;
+        value.iface.KokkosUhat = &kokkos_kernel_source::KokkosUhat;
+        value.iface.KokkosStab = &kokkos_kernel_source::KokkosStab;
+        value.output.KokkosOutput = &kokkos_kernel_source::KokkosOutput;
+        value.output.KokkosMonitor = &kokkos_kernel_source::KokkosMonitor;
+        value.output.KokkosVisScalars = &kokkos_kernel_source::KokkosVisScalars;
+        value.output.KokkosVisVectors = &kokkos_kernel_source::KokkosVisVectors;
+        value.output.KokkosVisTensors = &kokkos_kernel_source::KokkosVisTensors;
+        value.qoi.KokkosQoIvolume = &kokkos_kernel_source::KokkosQoIvolume;
+        value.qoi.KokkosQoIboundary = &kokkos_kernel_source::KokkosQoIboundary;
+        if constexpr (exasim_has_surface_quantities<PdeModel>::value)
+            value.qoi.KokkosSurfaceQuantities = &kokkos_kernel_source::KokkosSurfaceQuantitiesTemplate<PdeModel>;
+
+        value.init.KokkosInitu = &kokkos_kernel_source::KokkosInitu;
+        value.init.KokkosInitq = &kokkos_kernel_source::KokkosInitq;
+        value.init.KokkosInitudg = &kokkos_kernel_source::KokkosInitudg;
+        value.init.KokkosInitwdg = &kokkos_kernel_source::KokkosInitwdg;
+        value.init.KokkosInitodg = &kokkos_kernel_source::KokkosInitodg;
+        value.init.cpuInitu = &kokkos_kernel_source::cpuInitu;
+        value.init.cpuInitq = &kokkos_kernel_source::cpuInitq;
+        value.init.cpuInitudg = &kokkos_kernel_source::cpuInitudg;
+        value.init.cpuInitwdg = &kokkos_kernel_source::cpuInitwdg;
+        value.init.cpuInitodg = &kokkos_kernel_source::cpuInitodg;
+
+        value.hdgjac.HdgFlux = &kokkos_kernel_source::HdgFlux;
+        value.hdgjac.HdgSource = &kokkos_kernel_source::HdgSource;
+        value.hdgjac.HdgMaterialstate = &kokkos_kernel_source::HdgMaterialstate;
+        value.hdgjac.HdgSourcew = &kokkos_kernel_source::HdgSourcew;
+        value.hdgjac.HdgSourcewonly = &kokkos_kernel_source::HdgSourcewonly;
+        value.hdgjac.HdgEoS = &kokkos_kernel_source::HdgEoS;
+        value.hdgjac.HdgFbou = &kokkos_kernel_source::HdgFbou;
+        value.hdgjac.HdgFbouonly = &kokkos_kernel_source::HdgFbouonly;
+        value.hdgjac.HdgFint = &kokkos_kernel_source::HdgFint;
+        value.hdgjac.HdgFintonly = &kokkos_kernel_source::HdgFintonly;
+        value.hdgjac.HdgFext = &kokkos_kernel_source::HdgFext;
+        value.hdgjac.HdgFextonly = &kokkos_kernel_source::HdgFextonly;
+
+#ifdef HAVE_ENZYME
+        value.volume.KokkosFluxJvp = &exasim::enzyme::flux_jvp<PdeModel>;
+        value.volume.KokkosSourceJvp = &exasim::enzyme::source_jvp<PdeModel>;
+        value.volume.KokkosTdfuncJvp = &exasim::enzyme::tdfunc_jvp<PdeModel>;
+        value.volume.KokkosAvfieldJvp = &exasim::enzyme::avfield_jvp<PdeModel>;
+        value.boundary.KokkosFbouJvp = &exasim::enzyme::fbou_jvp<PdeModel>;
+        value.boundary.KokkosUbouJvp = &exasim::enzyme::ubou_jvp<PdeModel>;
+        value.iface.KokkosFhatJvp = &exasim::enzyme::fhat_jvp<PdeModel>;
+        value.iface.KokkosStabJvp = &exasim::enzyme::stab_jvp<PdeModel>;
+        value.hdgjac.HdgSourcew = &exasim::enzyme::sourcew_jac<PdeModel>;
+        value.hdgjac.HdgSourcewonly = &exasim::enzyme::sourcew_jac_only<PdeModel>;
+        value.hdgjac.HdgMaterialstate = &exasim::enzyme::materialstate_jac<PdeModel>;
+#endif
 
         return value;
     }();

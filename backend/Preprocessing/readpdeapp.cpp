@@ -15,7 +15,7 @@
         - parseList<T>: Parses a list of numbers from a std::string buffer enclosed in square brackets.
         - parseStringList: Parses a list of strings from a buffer, extracting quoted strings.
         - trim: Removes leading and trailing whitespace from a std::string.
-        - tokenizeBraceList: Tokenizes a comma-separated list, respecting parentheses nesting.
+        - tokenizeBraceList: Tokenizes comma- or whitespace-separated numeric lists, respecting parentheses nesting.
         - parseExpression: Parses a list of doubles, supporting "repeat(value, count)" syntax for repeated values.
 
     3. parseInputFile:
@@ -58,6 +58,12 @@
 */
 #ifndef __READPDEAPP
 #define __READPDEAPP
+
+#include <composite_config.hpp>
+#include "../Solution/newton_gmres_cap.hpp"
+
+#include <cmath>
+#include "interactionfile.hpp"
 
 // Struct to hold all parsed input parameters
 // struct InputParams {
@@ -102,14 +108,14 @@ std::vector<T> parseList(const std::string& buffer) {
 
     if (std::regex_search(buffer, match, brace_content)) {
         std::string content = match[1];
-        std::istringstream ss(content);
-        std::string item;
-        while (std::getline(ss, item, ',')) {
-            std::istringstream converter(item);
-            T value;
-            converter >> value;
-            result.push_back(value);
+        for (char& ch : content) {
+            if (ch == ',' || ch == ';')
+                ch = ' ';
         }
+        std::istringstream ss(content);
+        T value;
+        while (ss >> value)
+            result.push_back(value);
     }
     return result;
 }
@@ -139,8 +145,11 @@ inline std::vector<std::string> tokenizeBraceList(const std::string& input) {
     int parenLevel = 0;
 
     for (char ch : input) {
-        if (ch == ',' && parenLevel == 0) {
-            tokens.push_back(trim(current));
+        const bool isSpace = (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r');
+        if ((ch == ',' || isSpace) && parenLevel == 0) {
+            std::string token = trim(current);
+            if (!token.empty())
+                tokens.push_back(token);
             current.clear();
         } else {
             if (ch == '(') ++parenLevel;
@@ -148,7 +157,9 @@ inline std::vector<std::string> tokenizeBraceList(const std::string& input) {
             current += ch;
         }
     }
-    if (!current.empty()) tokens.push_back(trim(current));
+    std::string token = trim(current);
+    if (!token.empty())
+        tokens.push_back(token);
     return tokens;
 }
 
@@ -184,6 +195,59 @@ inline std::vector<double> parseExpression(const std::string& expr) {
     return result;
 }
 
+inline std::vector<double> parseMatrixExpression(const std::string& expr, int& nrows, int& ncols) {
+    std::string content = expr;
+    size_t lbrace = content.find('[');
+    size_t rbrace = content.rfind(']');
+
+    if (lbrace == std::string::npos || rbrace == std::string::npos || lbrace >= rbrace)
+        error("Error: physicsparamcases must contain square brackets [...]");
+
+    content = content.substr(lbrace + 1, rbrace - lbrace - 1);
+    std::vector<std::vector<double>> rows;
+
+    if (content.find('[') != std::string::npos) {
+        size_t pos = 0;
+        while (true) {
+            size_t rowStart = content.find('[', pos);
+            if (rowStart == std::string::npos)
+                break;
+            size_t rowEnd = content.find(']', rowStart);
+            if (rowEnd == std::string::npos)
+                error("Malformed physicsparamcases row");
+            std::string row = "[" + content.substr(rowStart + 1, rowEnd - rowStart - 1) + "]";
+            rows.push_back(parseExpression(row));
+            pos = rowEnd + 1;
+        }
+    }
+    else {
+        std::stringstream ss(content);
+        std::string row;
+        while (std::getline(ss, row, ';')) {
+            row = trim(row);
+            if (!row.empty())
+                rows.push_back(parseExpression("[" + row + "]"));
+        }
+    }
+
+    if (rows.empty())
+        error("physicsparamcases must contain at least one row");
+
+    nrows = static_cast<int>(rows.size());
+    ncols = static_cast<int>(rows[0].size());
+    if (ncols <= 0)
+        error("physicsparamcases rows must be nonempty");
+
+    std::vector<double> result;
+    result.reserve(static_cast<size_t>(nrows) * ncols);
+    for (int i = 0; i < nrows; ++i) {
+        if (static_cast<int>(rows[i].size()) != ncols)
+            error("All physicsparamcases rows must have the same number of parameters");
+        result.insert(result.end(), rows[i].begin(), rows[i].end());
+    }
+    return result;
+}
+
 inline InputParams parseInputFile(const std::string& filename, int mpirank=0)
 {
     InputParams params;
@@ -197,8 +261,44 @@ inline InputParams parseInputFile(const std::string& filename, int mpirank=0)
         params.foundKeys.insert(key);
     };
 
-    auto parseAndAssign = [&](const std::string& full) {      
-        if (full.find("boundaryconditions") != std::string::npos) {
+    auto parseAndAssign = [&](const std::string& full) {
+        const std::size_t equals = full.find('=');
+        const std::string key = trim(full.substr(0, equals));
+
+        if (key == "compositebc") {
+            params.compositebc = exasim::composite::parseBoundaryCodes(
+                full.substr(equals + 1, full.find(';', equals) - equals - 1));
+            markFound(key);
+        }
+        else if (key == "compositehdg" || key == "compositebatchsize") {
+            const std::string value = full.substr(equals + 1, full.find(';', equals) - equals - 1);
+            params.intParams[key] = exasim::composite::parseInteger(
+                value, key.c_str(), key == "compositehdg" ? 0 : 1,
+                key == "compositehdg" ? 1 : 2147483647);
+            markFound(key);
+        }
+        else if (key == "NewtonGMRESfirst") {
+            const std::string value = full.substr(equals + 1, full.find(';', equals) - equals - 1);
+            params.intParams[key] = exasim::composite::parseInteger(
+                value, "NewtonGMRESfirst", 0, exasim::kNewtonGmresFirstMax);
+            markFound(key);
+        }
+        else if (key == "NewtonGMRESgrowth") {
+            const std::string value = full.substr(equals + 1, full.find(';', equals) - equals - 1);
+            params.doubleParams[key] = exasim::parseNewtonGmresGrowth(value);
+            markFound(key);
+        }
+        else if (key == "interactionfile") {
+            std::regex quoted("^\\s*interactionfile\\s*=\\s*\"([^\"]*)\"\\s*;\\s*$"); std::smatch match;
+            if (!std::regex_match(full,match,quoted)) error("interactionfile must be a quoted path");
+            params.stringParams[key]=match[1]; markFound(key);
+        }
+        else if (key == "numdomains") {
+            std::regex integer("^\\s*numdomains\\s*=\\s*([0-9]+)\\s*;\\s*$"); std::smatch match;
+            if (!std::regex_match(full,match,integer)) error("numdomains must be an integer");
+            params.intParams[key]=std::stoi(match[1]); markFound(key);
+        }
+        else if (key == "boundaryconditions") {
             params.boundaryConditions = parseList<int>(full);
             markFound("boundaryconditions");
         }
@@ -218,18 +318,31 @@ inline InputParams parseInputFile(const std::string& filename, int mpirank=0)
             params.periodicBoundaries2 = parseList<int>(full);
         else if (full.find("periodicexprs2") != std::string::npos)
             params.periodicExprs2 = parseStringList(full);
+        else if (full.find("physicsparamwarmstart") != std::string::npos) {
+            std::regex key_val_num("([a-zA-Z0-9_]+)\\s*=\\s*([^;]+)");
+            std::smatch match;
+            if (std::regex_search(full, match, key_val_num)) {
+                params.intParams[match[1]] = static_cast<int>(std::stod(match[2]));
+                markFound(match[1]);
+            }
+        }
+        else if (full.find("physicsparamcases") != std::string::npos) {
+            int nrows = 0, ncols = 0;
+            params.physicsParamCases = parseMatrixExpression(full, nrows, ncols);
+            markFound("physicsparamcases");
+        }
         else if (full.find("physicsparam") != std::string::npos) {
             params.physicsParam = parseExpression(full);
             markFound("physicsparam");
         }
-        else if (full.find("tau") != std::string::npos) {
+        else if (key == "tau") {
             params.tau = parseExpression(full);
             markFound("tau");
         }
-        else if (full.find("dt") != std::string::npos) {
+        else if (key == "dt") {
             params.dt = parseExpression(full);
         }
-        else if (full.find("dae_dt") != std::string::npos) {
+        else if (key == "dae_dt") {
             params.dae_dt = parseExpression(full);
         }
         else if (full.find("externalparam") != std::string::npos) 
@@ -248,6 +361,16 @@ inline InputParams parseInputFile(const std::string& filename, int mpirank=0)
             params.stgparam = parseExpression(full);
         else if (full.find("cartgridpart") != std::string::npos)
             params.cartGridPart = parseList<int>(full);
+        else if (full.find("meshadaptboundaryconditions") != std::string::npos)
+            params.meshAdaptBoundaryConditions = parseList<int>(full);
+        else if (full.find("distanceboundaryconditions") != std::string::npos)
+            params.distanceBoundaryConditions = parseList<int>(full);
+        else if (key == "ibs" && full.find('[') != std::string::npos) {
+            // ibs = [b1, b2, ...]: save on / integrate over several boundaries.
+            params.ibsList = parseList<int>(full);
+            if (!params.ibsList.empty()) params.intParams["ibs"] = params.ibsList[0];
+            markFound("ibs");
+        }
         else if (full.find("interfaceconditions") != std::string::npos)
             params.interfaceConditions = parseList<int>(full);
         else if (full.find("interfacefluxmap") != std::string::npos)
@@ -276,6 +399,10 @@ inline InputParams parseInputFile(const std::string& filename, int mpirank=0)
 
     while (std::getline(file, line)) {
         if (line.empty()) continue;
+        // Skip whole-line // comments: otherwise a comment without ';' is glued onto the next
+        // statement and its key no longer matches (e.g. "// note\nibs = [1, 2];").
+        const std::size_t first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos || line.compare(first, 2, "//") == 0) continue;
         buffer += line;
         if (line.find("}") != std::string::npos || line.find(";") != std::string::npos) {
             parseAndAssign(buffer);
@@ -328,6 +455,7 @@ inline void printInputParams(InputParams& params)
     printVec(params.dae_dt, "dae_dt");
     printVec(params.tau, "tau");
     printVec(params.physicsParam, "physicsParam");
+    printVec(params.physicsParamCases, "physicsParamCases");
     printVec(params.externalParam, "externalParam");
     printVec(params.cartGridPart, "cartGridPart");
     printVec(params.interfaceConditions, "interfaceConditions");
@@ -351,6 +479,7 @@ inline void printInputParams(InputParams& params)
 //     std::string wdgfile = "";
 //     std::string uhatfile = "";
 //     std::string partitionfile = "";
+//     std::string materialdatabase = "";
 // 
 //     int gencode = 1; // 1 for code generation, 0 for no code generation
 //     int writemeshsol = 1; // 1 for writing mesh solution, 0 for no writing
@@ -421,7 +550,7 @@ inline void printInputParams(InputParams& params)
 //     double NewtonTol = 1e-6;
 //     double GMREStol = 1e-3;
 //     double matvectol = 1e-3;
-//     double dae_alpha = 1.0;
+//     double dae_alpha = 0.0;
 //     double dae_beta = 0.0;
 //     double dae_gamma = 0.0;
 //     double dae_epsilon = 0.0;    
@@ -478,6 +607,44 @@ std::vector<double> makeDoubleVector(Args... args) {
     return { static_cast<double>(args)... };
 }
 
+inline void resolveAVContinuation(PDE& pde)
+{
+    const int n = pde.AVcontinuationIter;
+    if (n < 2) return;
+    if (!std::isfinite(pde.AVcontinuationLogScale) ||
+        !std::isfinite(pde.AVcoeffStart) || !std::isfinite(pde.AVcoeffEnd))
+        error("AV continuation parameters must be finite.");
+
+    pde.avparam1.resize(n);
+    pde.avparam2.resize(n);
+    const double alpha = pde.AVcontinuationLogScale;
+    const bool linear = std::abs(alpha) <= 1.0e-14;
+    const double denominator = linear ? 1.0 : std::expm1(alpha);
+    for (int i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / static_cast<double>(n - 1);
+        const double g1 = linear ? (1.0 - t) : std::expm1(alpha * (1.0 - t)) / denominator;
+        const double g2 = linear ? t : std::expm1(alpha * t) / denominator;
+        pde.avparam1[i] = pde.AVcoeffStart * g1;
+        pde.avparam2[i] = pde.AVcoeffEnd * g2;
+    }
+    pde.avparam1.front() = pde.AVcoeffStart;
+    pde.avparam2.front() = 0.0;
+    pde.avparam1.back() = 0.0;
+    pde.avparam2.back() = pde.AVcoeffEnd;
+}
+
+inline std::vector<double> packAVContinuation(const PDE& pde)
+{
+    if (pde.avparam1.size() != pde.avparam2.size())
+        error("avparam1 and avparam2 must have the same length.");
+    std::vector<double> avparam(2 * pde.avparam1.size());
+    for (size_t i = 0; i < pde.avparam1.size(); ++i) {
+        avparam[2*i] = pde.avparam1[i];
+        avparam[2*i + 1] = pde.avparam2[i];
+    }
+    return avparam;
+}
+
 // Pack the user-set scalar fields of `pde` into the runtime-side
 // flag/problem/factor/solversparam arrays that downstream code
 // (`writepde`, `readsolstruct`, etc.) reads at offset, and apply the
@@ -488,6 +655,8 @@ std::vector<double> makeDoubleVector(Args... args) {
 // the PDE struct directly don't need to call this themselves.
 inline void pdeFinalizeDerived(PDE& pde)
 {
+    resolveAVContinuation(pde);
+
     if (pde.dt.size() > 0 && pde.dt[0] > 0) pde.tdep = 1;
 
     if (pde.discretization == "ldg" || pde.discretization == "LDG")
@@ -498,7 +667,8 @@ inline void pdeFinalizeDerived(PDE& pde)
     pde.flag = makeDoubleVector(
         pde.tdep, pde.wave, pde.linearproblem, pde.debugmode, pde.matvecorder, pde.GMRESortho,
         pde.preconditioner, pde.precMatrixType, pde.NLMatrixType, pde.runmode, pde.tdfunc, pde.sourcefunc,
-        pde.modelnumber, pde.extFhat, pde.extUhat, pde.extStab, pde.subproblem
+        pde.modelnumber, pde.extFhat, pde.extUhat, pde.extStab, pde.subproblem, pde.saveParaview,
+        pde.physicsparamwarmstart, pde.builtinmodelID, pde.frontendgenerated
     );
     pde.problem = makeDoubleVector(
         pde.hybrid, 0, pde.temporalscheme, pde.torder, pde.nstage, pde.convStabMethod,
@@ -506,14 +676,82 @@ inline void pdeFinalizeDerived(PDE& pde)
         pde.linearsolver, pde.NewtonIter, pde.GMRESiter, pde.GMRESrestart, pde.RBdim,
         pde.saveSolFreq, pde.saveSolOpt, pde.timestepOffset, pde.stgNmode, pde.saveSolBouFreq, pde.ibs,
         pde.dae_steps, pde.saveResNorm, pde.AVsmoothingIter, pde.frozenAVflag, pde.ppdegree,
-        pde.coupledinterface, pde.coupledcondition, pde.coupledboundarycondition, pde.AVdistfunction
+        pde.coupledinterface, pde.coupledcondition, pde.coupledboundarycondition, pde.AVdistfunction,
+        pde.stgchem, pde.uniformrefinementlevel
     );
     pde.factor       = {pde.time, pde.dae_alpha, pde.dae_beta, pde.dae_gamma, pde.dae_epsilon};
     pde.solversparam = {pde.NewtonTol, pde.GMREStol, pde.matvectol, pde.NLparam};
+    exasim::appendNewtonGmres(pde.solversparam, pde.NewtonGMRESfirst, pde.NewtonGMRESgrowth);
+}
+
+inline bool useBuiltInAppMetadata(const PDE& pde)
+{
+    return (pde.builtinmodelID > 0);
+}
+
+inline void applyParsedSpecMetadata(PDE& pde, const ParsedSpec& spec)
+{
+    for (const auto& vec : spec.vectors) {
+        const std::string& name = vec.first;
+        int size = vec.second;
+        if (name == "uhat") pde.ncu = size;
+        if (name == "v")    pde.ncv = size;
+        if (name == "w")    pde.ncw = size;
+        if (name == "uq")   pde.nc  = size;
+    }
+
+    for (size_t i = 0; i < spec.functions.size(); ++i) {
+        const auto& fn = spec.functions[i];
+        if (fn.name == "VisScalars")  pde.nsca  = fn.outputsize;
+        if (fn.name == "VisVectors")  pde.nvec  = fn.outputsize / pde.nd;
+        if (fn.name == "VisTensors")  pde.nten  = fn.outputsize / (pde.nd * pde.nd);
+        if (fn.name == "QoIboundary") pde.nsurf = fn.outputsize;
+        if (fn.name == "QoIvolume")   pde.nvqoi = fn.outputsize;
+        if (fn.name == "Monitor")     pde.ncm = fn.outputsize;
+        if (fn.name == "SurfaceQuantities") pde.nsurfq = fn.outputsize;
+        if (fn.name == "Materialstate") pde.nmaterialstate = fn.outputsize;
+    }
+}
+
+inline void validateBuiltInAppMetadata(const PDE& pde)
+{
+    if (pde.ncu < 0)
+        error("builtinmodelID > 0 requires ncu >= 0 in pdeapp.txt.");
+    if (pde.ncv < 0)
+        error("builtinmodelID > 0 requires ncv >= 0 in pdeapp.txt.");
+    if (pde.ncw < 0)
+        error("builtinmodelID > 0 requires ncw >= 0 in pdeapp.txt.");
+    if (pde.nsca < 0 || pde.nvec < 0 || pde.nten < 0 || pde.nsurf < 0 || pde.nvqoi < 0 || pde.nmaterialstate < 0 || pde.nsurfq < 0)
+        error("builtinmodelID > 0 requires nsca, nvec, nten, nsurf, nvqoi, and nmaterialstate to be nonnegative in pdeapp.txt.");
+}
+
+inline void finalizePDEModelSizes(PDE& pde)
+{
+    if (pde.model=="ModelC" || pde.model=="modelC") {
+        pde.wave = 0;
+        pde.nc = pde.ncu;
+    } else if (pde.model=="ModelD" || pde.model=="modelD") {
+        pde.wave = 0;
+        pde.nc = pde.ncu * (pde.nd + 1);
+    } else if (pde.model=="ModelW" || pde.model=="modelW") {
+        pde.tdep = 1;
+        pde.wave = 1;
+        pde.nc = pde.ncu * (pde.nd + 1);
+    }
+
+    if (pde.nc < pde.ncu)
+        error("Invalid PDE dimensions: nc must be greater than or equal to ncu.");
+
+    pde.ncq = pde.nc - pde.ncu;
+    pde.nch = pde.ncu;
 }
 
 inline PDE initializePDE(InputParams& params, int mpirank=0)
 {
+    if ((params.intParams.count("interfacetype") && params.intParams.at("interfacetype") != 0) ||
+        (params.doubleParams.count("interfacetype") && params.doubleParams.at("interfacetype") != 0) ||
+        (params.stringParams.count("interactionfile") && !params.stringParams.at("interactionfile").empty()))
+        error("Nonmatching interfaces and generalized interactions are not available in this source release.");
     PDE pde;
     
     if (params.stringParams.count("exasimpath")) {
@@ -549,6 +787,9 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     if (params.stringParams.count("partitionfile")) {
         pde.partitionfile = params.stringParams["partitionfile"];
     }
+    if (params.stringParams.count("materialdatabase")) {
+        pde.materialdatabase = params.stringParams["materialdatabase"];
+    }
     if (params.stringParams.count("discretization")) {
         pde.discretization = params.stringParams["discretization"];
     }
@@ -567,6 +808,9 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     }
     if (params.intParams.count("writemeshsol")) {
         pde.writemeshsol = params.intParams["writemeshsol"];
+    }
+    if (params.intParams.count("uniformrefinementlevel")) {
+        pde.uniformrefinementlevel = params.intParams["uniformrefinementlevel"];
     }
     if (params.intParams.count("mpiprocs")) {
         pde.mpiprocs = params.intParams["mpiprocs"];
@@ -592,6 +836,27 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     if (params.intParams.count("ncw")) {
         pde.ncw = params.intParams["ncw"];
     }
+    if (params.intParams.count("nsca")) {
+        pde.nsca = params.intParams["nsca"];
+    }
+    if (params.intParams.count("nvec")) {
+        pde.nvec = params.intParams["nvec"];
+    }
+    if (params.intParams.count("nten")) {
+        pde.nten = params.intParams["nten"];
+    }
+    if (params.intParams.count("nsurf")) {
+        pde.nsurf = params.intParams["nsurf"];
+    }
+    if (params.intParams.count("nvqoi")) {
+        pde.nvqoi = params.intParams["nvqoi"];
+    }
+    if (params.intParams.count("nsurfq")) {
+        pde.nsurfq = params.intParams["nsurfq"];
+    }
+    if (params.intParams.count("nmaterialstate")) {
+        pde.nmaterialstate = params.intParams["nmaterialstate"];
+    }
     if (params.intParams.count("neb")) {
         pde.neb = params.intParams["neb"];
     }
@@ -603,6 +868,12 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     }
     if (params.intParams.count("subproblem")) {
         pde.subproblem = params.intParams["subproblem"];
+    }
+    if (params.intParams.count("saveParaview")) {
+        pde.saveParaview = params.intParams["saveParaview"];
+    }
+    if (params.intParams.count("physicsparamwarmstart")) {
+        pde.physicsparamwarmstart = params.intParams["physicsparamwarmstart"];
     }
     if (params.intParams.count("tdep")) {
         pde.tdep = params.intParams["tdep"];
@@ -621,9 +892,15 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     }
     if (params.intParams.count("pgauss")) {
         pde.pgauss = params.intParams["pgauss"];
-    }        
+    }
+    if (pde.pgauss < 2 * pde.porder) {
+        pde.pgauss = 2 * pde.porder;
+    }
     if (params.intParams.count("stgNmode")) {
         pde.stgNmode = params.intParams["stgNmode"];
+    }
+    if (params.intParams.count("stgchem")) {
+        pde.stgchem = params.intParams["stgchem"];
     }
     if (params.intParams.count("temporalscheme")) {
         pde.temporalscheme = params.intParams["temporalscheme"];
@@ -655,6 +932,44 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     if (params.intParams.count("AVsmoothingIter")) {
         pde.AVsmoothingIter = params.intParams["AVsmoothingIter"];
     }
+    pde.compositebc = exasim::composite::boundaryCodes(params.compositebc);
+    for (auto item : {std::make_pair("compositehdg", &pde.compositehdg),
+                      std::make_pair("compositebatchsize", &pde.compositebatchsize)}) {
+        double value = *item.second;
+        if (params.intParams.count(item.first)) value = params.intParams[item.first];
+        if (params.doubleParams.count(item.first)) value = params.doubleParams[item.first];
+        *item.second = exasim::composite::integer(value, item.first,
+            item.second == &pde.compositehdg ? 0 : 1,
+            item.second == &pde.compositehdg ? 1 : 2147483647);
+    }
+    // The current C++ text path has no nonmatching-interface field in PDE.
+    // Reject it explicitly for composite mode rather than silently dropping it.
+    if (pde.compositehdg &&
+        ((params.intParams.count("interfacetype") && params.intParams["interfacetype"] != 0) ||
+         (params.doubleParams.count("interfacetype") && params.doubleParams["interfacetype"] != 0) ||
+         params.stringParams.count("interfacetype")))
+        throw std::invalid_argument("compositehdg does not support nonmatching interfaces");
+    if (params.intParams.count("AVsmoothingMethod")) {
+        pde.AVsmoothingMethod = params.intParams["AVsmoothingMethod"];
+    }
+    if (params.intParams.count("AVcontinuationIter")) {
+        pde.AVcontinuationIter = params.intParams["AVcontinuationIter"];
+    }
+    if (params.doubleParams.count("AVcontinuationLogScale"))
+        pde.AVcontinuationLogScale = params.doubleParams["AVcontinuationLogScale"];
+    else if (params.intParams.count("AVcontinuationLogScale"))
+        pde.AVcontinuationLogScale = static_cast<double>(params.intParams["AVcontinuationLogScale"]);
+    if (params.doubleParams.count("AVcoeffStart"))
+        pde.AVcoeffStart = params.doubleParams["AVcoeffStart"];
+    else if (params.intParams.count("AVcoeffStart"))
+        pde.AVcoeffStart = static_cast<double>(params.intParams["AVcoeffStart"]);
+    if (params.doubleParams.count("AVcoeffEnd"))
+        pde.AVcoeffEnd = params.doubleParams["AVcoeffEnd"];
+    else if (params.intParams.count("AVcoeffEnd"))
+        pde.AVcoeffEnd = static_cast<double>(params.intParams["AVcoeffEnd"]);
+    if (params.doubleParams.count("AVHelmholtzCoeff")) {
+        pde.AVHelmholtzCoeff = params.doubleParams["AVHelmholtzCoeff"];
+    }
     if (params.intParams.count("frozenAVflag")) {
         pde.frozenAVflag = params.intParams["frozenAVflag"];
     }
@@ -670,6 +985,11 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     if (params.intParams.count("GMRESiter")) {
         pde.GMRESiter = params.intParams["GMRESiter"];
     }
+    if (params.intParams.count("NewtonGMRESfirst")) {
+        pde.NewtonGMRESfirst = params.intParams["NewtonGMRESfirst"];
+    }
+    if (params.doubleParams.count("NewtonGMRESgrowth"))
+        pde.NewtonGMRESgrowth = params.doubleParams["NewtonGMRESgrowth"];
     if (params.intParams.count("GMRESrestart")) {
         pde.GMRESrestart = params.intParams["GMRESrestart"];
     }
@@ -718,6 +1038,14 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     if (params.intParams.count("ibs")) {
         pde.ibs = params.intParams["ibs"];
     }
+    pde.ibsList = params.ibsList;
+    if (pde.ibsList.empty() && pde.ibs > 0) pde.ibsList.push_back(pde.ibs);
+    if (!pde.ibsList.empty()) pde.ibs = pde.ibsList[0];
+    if (params.intParams.count("saveSolBouLoc")) {
+        pde.saveSolBouLoc = params.intParams["saveSolBouLoc"];
+        if (pde.saveSolBouLoc != 0 && pde.saveSolBouLoc != 1)
+            error("saveSolBouLoc must be 0 (face nodes) or 1 (face Gauss points).");
+    }
     if (params.intParams.count("compudgavg")) {
         pde.compudgavg = params.intParams["compudgavg"];
     }
@@ -736,6 +1064,16 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     if (params.intParams.count("dae_steps")) {
         pde.dae_steps = params.intParams["dae_steps"];
     }
+    if (params.intParams.count("meshadaptenabled"))
+        pde.meshAdapt = params.intParams["meshadaptenabled"];
+    if (params.intParams.count("meshadaptfield"))
+        pde.meshAdaptField = params.intParams["meshadaptfield"];
+    if (params.intParams.count("meshadaptavcomponent"))
+        pde.meshAdaptAVComponent = params.intParams["meshadaptavcomponent"];
+    if (params.intParams.count("meshadaptsmoothingpasses"))
+        pde.meshAdaptSmoothingPasses = params.intParams["meshadaptsmoothingpasses"];
+    if (params.intParams.count("meshadaptiterations"))
+        pde.meshAdaptIterations = params.intParams["meshadaptiterations"];
             
     if (params.doubleParams.count("time")) {
         pde.time = params.doubleParams["time"];
@@ -754,21 +1092,58 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     }
     if (params.doubleParams.count("dae_alpha")) {
         pde.dae_alpha = params.doubleParams["dae_alpha"];
+    } else if (params.intParams.count("dae_alpha")) {
+        pde.dae_alpha = static_cast<double>(params.intParams["dae_alpha"]);
     }
     if (params.doubleParams.count("dae_beta")) {
         pde.dae_beta = params.doubleParams["dae_beta"];
+    } else if (params.intParams.count("dae_beta")) {
+        pde.dae_beta = static_cast<double>(params.intParams["dae_beta"]);
     }
     if (params.doubleParams.count("dae_gamma")) {
         pde.dae_gamma = params.doubleParams["dae_gamma"];
+    } else if (params.intParams.count("dae_gamma")) {
+        pde.dae_gamma = static_cast<double>(params.intParams["dae_gamma"]);
     }
     if (params.doubleParams.count("dae_epsilon")) {
         pde.dae_epsilon = params.doubleParams["dae_epsilon"];
+    } else if (params.intParams.count("dae_epsilon")) {
+        pde.dae_epsilon = static_cast<double>(params.intParams["dae_epsilon"]);
     }
+
+    auto readMeshAdaptDouble = [&](const char* key, double& value) {
+        if (params.doubleParams.count(key)) value = params.doubleParams[key];
+        else if (params.intParams.count(key)) value = static_cast<double>(params.intParams[key]);
+    };
+    readMeshAdaptDouble("meshadaptalpha", pde.meshAdaptAlpha);
+    readMeshAdaptDouble("meshadaptqmin", pde.meshAdaptQmin);
+    readMeshAdaptDouble("meshadaptqmax", pde.meshAdaptQmax);
+    readMeshAdaptDouble("meshadaptHelmholtzCoeff", pde.meshAdaptHelmholtzCoeff);
+    readMeshAdaptDouble("meshadapttargetexponent", pde.meshAdaptTargetExponent);
+    readMeshAdaptDouble("meshadaptpoissonratio", pde.meshAdaptPoissonRatio);
+    readMeshAdaptDouble("meshadaptyoungmodulus", pde.meshAdaptYoungModulus);
+    readMeshAdaptDouble("meshadaptminimumyoungmodulus", pde.meshAdaptMinimumYoungModulus);
+    readMeshAdaptDouble("meshadaptshearscale", pde.meshAdaptShearScale);
+    readMeshAdaptDouble("meshadaptvolumetricscale", pde.meshAdaptVolumetricScale);
+    readMeshAdaptDouble("meshadaptforcescale", pde.meshAdaptForceScale);
+    readMeshAdaptDouble("meshadaptdamping", pde.meshAdaptDamping);
+    readMeshAdaptDouble("meshadaptminimumjacobianratio", pde.meshAdaptMinimumJacobianRatio);
+    readMeshAdaptDouble("meshadaptHelmholtzTau", pde.meshAdaptHelmholtzTau);
+    readMeshAdaptDouble("meshadaptelasticitytau", pde.meshAdaptElasticityTau);
      
     pde.dt = params.dt;
+    pde.meshAdaptBoundaryConditions = params.meshAdaptBoundaryConditions;
+    pde.distanceBoundaryConditions = params.distanceBoundaryConditions;
     pde.dae_dt = params.dae_dt;
     pde.tau = params.tau;
     pde.physicsparam = params.physicsParam;
+    pde.physicsparamcases = params.physicsParamCases;
+    if (!pde.physicsparamcases.empty()) {
+        if (pde.physicsparam.empty())
+            error("physicsparamcases requires a nonempty physicsparam vector");
+        if ((pde.physicsparamcases.size() % pde.physicsparam.size()) != 0)
+            error("Each physicsparamcases row must have the same length as physicsparam");
+    }
     pde.externalparam = params.externalParam;
     pde.vindx = params.vindx;
     pde.avparam1 = params.avparam1;
@@ -807,17 +1182,51 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
         pde.coupledcondition = b[0];
         pde.coupledboundarycondition = c[0];            
     }
+    if (params.stringParams.count("interactionfile")) {
+        if (std::any_of(params.interfaceConditions.begin(),params.interfaceConditions.end(),[](int x){return x>0;})) error("generalized interactions cannot be combined with interfaceconditions");
+        if (!params.intParams.count("numdomains") || params.intParams["numdomains"]<2) error("interactionfile requires numdomains >= 2");
+        try {
+            if (pde.modelnumber<1 || pde.modelnumber>params.intParams["numdomains"]) error("interactionfile requires modelnumber in [1,numdomains]");
+            const int localdomain=pde.modelnumber;
+            std::filesystem::path interactionPath(params.stringParams["interactionfile"]); if (interactionPath.is_relative()) interactionPath=std::filesystem::path(params.pdeappfile).parent_path()/interactionPath;
+            ParsedInteractionInput graph=parseInteractionFileStrict(interactionPath.string(),params.intParams["numdomains"],localdomain,pde.ncu,params.boundaryConditions,params.boundaryExprs.size());
+            pde.interactions=std::move(graph.table); pde.interactionSelectors=std::move(graph.selectors); pde.nfint=graph.nfint; pde.maxinteractioncondition=graph.maxcondition;
+            pde.coupledinterface=pde.coupledcondition=pde.coupledboundarycondition=0; pde.interfaceFluxmap.clear();
+        } catch (const std::exception& exception) { error(exception.what()); }
+    }
             
     pdeFinalizeDerived(pde);
     
                     
-    pde.exasimpath = trimToSubstringAtLastOccurence(pde.exasimpath, "Exasim");     
-    if (pde.exasimpath == "") {      
-      if (mpirank==0) std::cout<<"exasimpath is not set in "<< params.pdeappfile <<" file.\nWe use the working directory to define exasimpath.\n";
-      std::filesystem::path cwd = std::filesystem::current_path();
-      pde.exasimpath = trimToSubstringAtLastOccurence(cwd, "Exasim");            
-      if (pde.exasimpath == "") 
-        error("exasimpath is not valid. Please set exasimpath to the correct path of the Exasim source code in pdeapp.txt file.");     
+    // Honor an explicitly-set path verbatim unless it is the legacy backend
+    // directory path. If no path is provided, prefer the installed prefix from
+    // EXASIM_PREFIX and use the cwd only as a final fallback.
+    {
+      const std::string rawpath = pde.exasimpath;
+      if (!rawpath.empty()) {
+        std::filesystem::path path = std::filesystem::path(rawpath).lexically_normal();
+        if (path.filename().empty()) {
+          path = path.parent_path();  // handle trailing slash
+        }
+        if (path.filename() == "backend" &&
+            std::filesystem::is_directory(path.parent_path() / "backend")) {
+          pde.exasimpath = path.parent_path().string();
+        } else {
+          pde.exasimpath = rawpath;
+        }
+      } else if (const char* env_prefix = std::getenv("EXASIM_PREFIX");
+                 env_prefix && *env_prefix) {
+        pde.exasimpath = env_prefix;
+        if (mpirank==0) std::cout<<"exasimpath is not set in "<< params.pdeappfile
+                                <<" file.\nWe use EXASIM_PREFIX to define exasimpath.\n";
+      } else {
+        if (mpirank==0) std::cout<<"exasimpath is not set in "<< params.pdeappfile <<" file.\nWe use the working directory to define exasimpath.\n";
+        std::filesystem::path cwd = std::filesystem::current_path();
+        std::string cwdtrim = trimToSubstringAtLastOccurence(cwd, "Exasim");
+        pde.exasimpath = cwdtrim.empty() ? cwd.string() : cwdtrim;
+        if (pde.exasimpath == "")
+          error("exasimpath is not valid. Please set exasimpath to the correct path of the Exasim source code in pdeapp.txt file.");
+      }
     }
     if (mpirank==0) std::cout << "exasimpath = "<<pde.exasimpath<<std::endl;
     
@@ -868,9 +1277,7 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
 
 inline void writepde(const PDE& pde, const std::string& filename) 
 {    
-    std::vector<double> avparam;
-    avparam.insert(avparam.end(), pde.avparam1.begin(), pde.avparam1.end());
-    avparam.insert(avparam.end(), pde.avparam2.begin(), pde.avparam2.end());
+    std::vector<double> avparam = packAVContinuation(pde);
 
     std::vector<double> ndims(40, 0.0);
     ndims[0] = pde.mpiprocs;
@@ -889,6 +1296,11 @@ inline void writepde(const PDE& pde, const std::string& filename)
     ndims[16] = pde.nten;
     ndims[17] = pde.nsurf;
     ndims[18] = pde.nvqoi;
+    ndims[19] = pde.ncm;
+    ndims[20] = pde.nsurfq;
+    ndims[23] = exasim::composite::integer(pde.compositehdg, "compositehdg", 0, 1);
+    ndims[24] = exasim::composite::integer(pde.compositebatchsize, "compositebatchsize", 1, 2147483647);
+    exasim::composite::encodeBoundaryCodes(ndims,pde.compositebc);
 
     std::vector<double> nsize(30, 0.0);
     nsize[0] = ndims.size();
@@ -907,6 +1319,25 @@ inline void writepde(const PDE& pde, const std::string& filename)
     nsize[13] = pde.dae_dt.size();
     nsize[14] = pde.interfaceFluxmap.size();
     nsize[15] = avparam.size();
+    const std::vector<double> avfilterparam = {
+        static_cast<double>(pde.AVsmoothingMethod), pde.AVHelmholtzCoeff};
+    nsize[19] = avfilterparam.size();
+    const std::vector<double> meshadaptparam = {
+        static_cast<double>(pde.meshAdapt), static_cast<double>(pde.meshAdaptField),
+        static_cast<double>(pde.meshAdaptAVComponent), static_cast<double>(pde.meshAdaptSmoothingPasses),
+        static_cast<double>(pde.meshAdaptIterations), pde.meshAdaptAlpha, pde.meshAdaptQmin,
+        pde.meshAdaptQmax, pde.meshAdaptHelmholtzCoeff, pde.meshAdaptTargetExponent,
+        pde.meshAdaptPoissonRatio, pde.meshAdaptYoungModulus, pde.meshAdaptMinimumYoungModulus,
+        pde.meshAdaptShearScale, pde.meshAdaptVolumetricScale, pde.meshAdaptForceScale,
+        pde.meshAdaptDamping, pde.meshAdaptMinimumJacobianRatio, pde.meshAdaptHelmholtzTau,
+        pde.meshAdaptElasticityTau};
+    nsize[20] = meshadaptparam.size();
+    nsize[21] = pde.meshAdaptBoundaryConditions.size();
+    nsize[22] = pde.distanceBoundaryConditions.size();
+    std::vector<double> bououtparam(1, static_cast<double>(pde.saveSolBouLoc));
+    for (int b : pde.ibsList) if (b > 0) bououtparam.push_back(static_cast<double>(b));
+    nsize[23] = bououtparam.size();
+    nsize[24] = pde.interactions.size();
 
     std::ofstream file(filename, std::ios::binary);
     if (!file) throw std::runtime_error("Cannot open file for writing.");
@@ -948,10 +1379,34 @@ inline void writepde(const PDE& pde, const std::string& filename)
     if (!avparam.empty()) {
         writeVector(avparam);
     }
+    writeVector(avfilterparam);
+    writeVector(meshadaptparam);
+    if (!pde.meshAdaptBoundaryConditions.empty()) {
+        std::vector<double> bcs(pde.meshAdaptBoundaryConditions.begin(), pde.meshAdaptBoundaryConditions.end());
+        writeVector(bcs);
+    }
+    if (!pde.distanceBoundaryConditions.empty()) {
+        std::vector<double> boundaries(pde.distanceBoundaryConditions.begin(), pde.distanceBoundaryConditions.end());
+        writeVector(boundaries);
+    }
+    writeVector(bououtparam);
+    writeVector(pde.interactions);
 
     file.close();
+    if (!pde.physicsparamcases.empty()) {
+        const size_t nparam = pde.physicsparam.size();
+        const size_t ncases = pde.physicsparamcases.size() / nparam;
+        std::filesystem::path sweepfile = std::filesystem::path(filename).parent_path() / "physicsparamcases.bin";
+        std::ofstream sweep(sweepfile.string(), std::ios::binary);
+        if (!sweep) throw std::runtime_error("Cannot open physicsparamcases.bin for writing.");
+        double header[2] = {static_cast<double>(ncases), static_cast<double>(nparam)};
+        sweep.write(reinterpret_cast<const char*>(header), sizeof(header));
+        sweep.write(reinterpret_cast<const char*>(pde.physicsparamcases.data()),
+                    pde.physicsparamcases.size() * sizeof(double));
+        sweep.close();
+        std::cout << "Finished writing physicsparam sweep to " << sweepfile.string() << std::endl;
+    }
     std::cout << "Finished writing pde to " << filename << std::endl;
 }
     
 #endif
-
