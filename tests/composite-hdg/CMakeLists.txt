@@ -115,6 +115,15 @@ if(TARGET Kokkos::kokkos AND NOT EXASIM_CUDA AND NOT EXASIM_FLOAT)
   endforeach()
 endif()
 
+# HIP cached LU inverse in groups of one element batch.
+if(TARGET Kokkos::kokkos AND EXASIM_HIP AND NOT EXASIM_FLOAT)
+  composite_hdg_unit(composite_hdg_cached_inverse cached_inverse.cpp)
+  target_compile_features(composite_hdg_cached_inverse PRIVATE cxx_std_20)
+  target_compile_definitions(composite_hdg_cached_inverse PRIVATE _HIP)
+  target_link_libraries(composite_hdg_cached_inverse PRIVATE Kokkos::kokkos hipblas rocblas ${HIP_LIBRARIES} ${BLAS_LIBRARIES} ${LAPACK_LIBRARIES})
+  set_tests_properties(composite_hdg_cached_inverse PROPERTIES LABELS "gpu;composite")
+endif()
+
 if(TARGET Kokkos::kokkos AND NOT EXASIM_CUDA AND NOT EXASIM_HIP AND NOT EXASIM_FLOAT)
   composite_hdg_unit(composite_hdg_operator_2d algebra_operator.cpp)
   target_compile_definitions(composite_hdg_operator_2d PRIVATE COMPOSITE_TEST_DIM=2)

@@ -262,7 +262,7 @@ function _t2c_write_pdeapp(pde, mesh, files, path, modelfile="pdemodel.txt")
         "AVsmoothingMethod", "AVHelmholtzCoeff", "AVcontinuationIter",
         "AVcontinuationLogScale", "AVcoeffStart", "AVcoeffEnd", "frozenAVflag", "nonlinearsolver",
         "linearsolver", "NewtonIter", "NewtonTol",
-        "GMRESiter", "GMRESrestart", "GMREStol", "GMRESortho", "ppdegree", "RBdim",
+        "GMRESiter", "NewtonGMRESfirst", "NewtonGMRESgrowth", "GMRESrestart", "GMREStol", "GMRESortho", "ppdegree", "RBdim",
         "matvecorder", "matvectol", "precMatrixType", "preconditioner", "compositehdg", "compositebatchsize", "compositebc", "time",
         "NLparam", "tau", "dt", "dae_alpha", "dae_beta", "dae_gamma", "dae_epsilon",
         "dae_steps", "dae_dt", "physicsparam", "physicsparamcases", "externalparam",

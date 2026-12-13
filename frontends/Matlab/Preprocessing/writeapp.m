@@ -8,6 +8,8 @@ if isfield(app, 'builtinmodelID') == 0, app.builtinmodelID = 0; end
 if isfield(app, 'frontendgenerated') == 0, app.frontendgenerated = 1; end
 if isfield(app, 'uniformrefinementlevel') == 0, app.uniformrefinementlevel = 0; end
 if isfield(app, 'stgchem') == 0, app.stgchem = 0; end
+if isfield(app, 'NewtonGMRESfirst') == 0, app.NewtonGMRESfirst = 0; end
+if isfield(app, 'NewtonGMRESgrowth') == 0, app.NewtonGMRESgrowth = 0; end
 % [nonmatching] Fixed zero-based problem slot 34 (the 35th value): 0 conformal, 1 non-matching.
 if isfield(app, 'interfacetype') == 0 || isempty(app.interfacetype), app.interfacetype = 0; end
 if ~isnumeric(app.interfacetype) || ~isscalar(app.interfacetype) || ~isreal(app.interfacetype) || ...
@@ -40,7 +42,13 @@ app.problem  = [app.hybrid appname app.temporalscheme app.torder app.nstage app.
                app.coupledinterface app.coupledcondition app.coupledboundarycondition app.AVdistfunction ...
                app.stgchem app.uniformrefinementlevel app.interfacetype app.problem];
 app.factor = [app.time app.dae_alpha app.dae_beta app.dae_gamma app.dae_epsilon app.factor];           
-app.solversparam = [app.NLtol app.linearsolvertol app.matvectol app.NLparam app.solversparam];        
+% Optional Newton GMRES schedule: a marked trailer [first, growth, -9876543] after any
+% user extras, written only when configured (backend/Solution/newton_gmres_cap.hpp).
+ngtrailer = [];
+if app.NewtonGMRESfirst ~= 0 || app.NewtonGMRESgrowth ~= 0
+    ngtrailer = [app.NewtonGMRESfirst app.NewtonGMRESgrowth -9876543];
+end
+app.solversparam = [app.NLtol app.linearsolvertol app.matvectol app.NLparam app.solversparam(:)' ngtrailer];
 
 ndims = zeros(40,1);
 ndims(1) = app.mpiprocs;  % number of processors

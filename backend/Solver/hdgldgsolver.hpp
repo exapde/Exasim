@@ -70,6 +70,9 @@ System<M> initializeSystem(CDiscretization& d,CResidual<M>& residual,
         error("HDG/LDG coupled solver tolerances must agree on all ranks");
     if(p.linearSolver!=0 || p.linearSolverMaxIter<1 || p.nonlinearSolverMaxIter<1 || p.gmresRestart<1)
         error("HDG/LDG coupled solve requires GMRES with positive iteration limits");
+    // The coupled Newton loop calls GMRES directly and does not apply the Newton GMRES schedule.
+    if(p.newtonGmresFirst!=0)
+        error("HDG/LDG coupled solve does not support NewtonGMRESfirst/NewtonGMRESgrowth");
     System<M> s{d,residual,assembler,preconditioner,solver,interface,backend};
     residual.initializeSolution();
     const Int npf=c.grid.npf,ncu=c.components.ncu,nfe=c.meshsizes.nfe;

@@ -60,6 +60,7 @@
 #define __READPDEAPP
 
 #include <composite_config.hpp>
+#include "../Solution/newton_gmres_cap.hpp"
 
 #include <cmath>
 #include "interactionfile.hpp"
@@ -274,6 +275,17 @@ inline InputParams parseInputFile(const std::string& filename, int mpirank=0)
             params.intParams[key] = exasim::composite::parseInteger(
                 value, key.c_str(), key == "compositehdg" ? 0 : 1,
                 key == "compositehdg" ? 1 : 2147483647);
+            markFound(key);
+        }
+        else if (key == "NewtonGMRESfirst") {
+            const std::string value = full.substr(equals + 1, full.find(';', equals) - equals - 1);
+            params.intParams[key] = exasim::composite::parseInteger(
+                value, "NewtonGMRESfirst", 0, exasim::kNewtonGmresFirstMax);
+            markFound(key);
+        }
+        else if (key == "NewtonGMRESgrowth") {
+            const std::string value = full.substr(equals + 1, full.find(';', equals) - equals - 1);
+            params.doubleParams[key] = exasim::parseNewtonGmresGrowth(value);
             markFound(key);
         }
         else if (key == "interactionfile") {
@@ -669,6 +681,7 @@ inline void pdeFinalizeDerived(PDE& pde)
     );
     pde.factor       = {pde.time, pde.dae_alpha, pde.dae_beta, pde.dae_gamma, pde.dae_epsilon};
     pde.solversparam = {pde.NewtonTol, pde.GMREStol, pde.matvectol, pde.NLparam};
+    exasim::appendNewtonGmres(pde.solversparam, pde.NewtonGMRESfirst, pde.NewtonGMRESgrowth);
 }
 
 inline bool useBuiltInAppMetadata(const PDE& pde)
@@ -972,6 +985,11 @@ inline PDE initializePDE(InputParams& params, int mpirank=0)
     if (params.intParams.count("GMRESiter")) {
         pde.GMRESiter = params.intParams["GMRESiter"];
     }
+    if (params.intParams.count("NewtonGMRESfirst")) {
+        pde.NewtonGMRESfirst = params.intParams["NewtonGMRESfirst"];
+    }
+    if (params.doubleParams.count("NewtonGMRESgrowth"))
+        pde.NewtonGMRESgrowth = params.doubleParams["NewtonGMRESgrowth"];
     if (params.intParams.count("GMRESrestart")) {
         pde.GMRESrestart = params.intParams["GMRESrestart"];
     }

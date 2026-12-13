@@ -71,7 +71,7 @@ def interactiongraph(pde, mesh, interaction):
         records.extend([length, domains[0]-1, domains[1]-1, 1] + endpoints[0] + endpoints[1])
     controls = ("temporalscheme", "torder", "nstage", "dt", "NLiter", "NLtol",
                 "linearsolver", "linearsolvertol", "GMRESrestart", "GMRESortho",
-                "linearsolveriter", "preconditioner")
+                "linearsolveriter", "preconditioner", "NewtonGMRESfirst", "NewtonGMRESgrowth")
     for key in controls:
         if key in pde[0] and any(key in item and not np.array_equal(item[key], pde[0][key]) for item in pde[1:]):
             raise ValueError(f"interaction graph requires identical solver control {key} on every domain")

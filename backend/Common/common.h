@@ -2117,6 +2117,8 @@ struct solverparamsstruct {
     dstype linearSolverTol;
     dstype nonlinearSolverTol;
     dstype PTCparam;             // pseudo-transient-continuation parameter (set-once config)
+    dstype newtonGmresFirst = 0;  // GMRES cap for Newton iteration 0 (0: off; solversparam trailer)
+    dstype newtonGmresGrowth = 0; // per-iteration growth of that cap (0: off; solversparam trailer)
 };
 
 // QoI / visualization-output configuration: visualization component counts (scalar/vector/tensor),

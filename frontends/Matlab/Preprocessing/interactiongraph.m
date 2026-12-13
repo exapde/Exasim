@@ -92,7 +92,7 @@ for k = 1:numel(interaction)
 end
 controls = {'temporalscheme','torder','nstage','dt','NLiter','NLtol', ...
             'linearsolver','linearsolvertol','GMRESrestart','GMRESortho', ...
-            'linearsolveriter','preconditioner'};
+            'linearsolveriter','preconditioner','NewtonGMRESfirst','NewtonGMRESgrowth'};
 for d = 2:N
     for j = 1:numel(controls)
         key = controls{j};

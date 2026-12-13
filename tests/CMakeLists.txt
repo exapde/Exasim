@@ -725,6 +725,13 @@ add_test(NAME unit_struct_defaults COMMAND unit_struct_defaults)
 set_tests_properties(unit_struct_defaults PROPERTIES TIMEOUT 120)
 
 
+# Opt-in Newton GMRES iteration schedule (header only, no Kokkos).
+add_executable(unit_newton_gmres_cap ${CMAKE_CURRENT_SOURCE_DIR}/unit/newton_gmres_cap.cpp)
+target_compile_features(unit_newton_gmres_cap PRIVATE cxx_std_17)
+add_test(NAME unit_newton_gmres_cap COMMAND unit_newton_gmres_cap)
+set_tests_properties(unit_newton_gmres_cap PROPERTIES TIMEOUT 30)
+
+
 # Matching-coupling compact/per-face orientation permutations.
 add_executable(unit_conformal_faceperm ${CMAKE_CURRENT_SOURCE_DIR}/unit/conformal_faceperm.cpp)
 target_link_libraries(unit_conformal_faceperm PRIVATE Kokkos::kokkos)

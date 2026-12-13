@@ -419,6 +419,10 @@ function app = writeapptemplate(app)
 app.flag = app.flag(22:end);
 app.problem = app.problem(36:end);
 app.factor = app.factor(6:end);
+% 4 fixed values, user extras, then the optional Newton GMRES trailer [first, growth, -9876543].
+if numel(app.solversparam) >= 7 && app.solversparam(end) == -9876543
+    app.solversparam = app.solversparam(1:end-3);
+end
 app.solversparam = app.solversparam(5:end);
 end
 

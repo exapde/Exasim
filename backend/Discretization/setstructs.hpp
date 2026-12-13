@@ -1,6 +1,7 @@
 #ifdef HAVE_HIP
 #include "../Common/exasim_stream.hpp"
 #endif
+#include "../Solution/newton_gmres_cap.hpp"
 /*
     setstructs.cpp
 
@@ -264,6 +265,15 @@ inline void setcommonstruct(commonstructT<T,I> &common, appstructT<T,I> &app, ma
     common.solverparams.linearSolverTol = app.solversparam[1];
     common.solverparams.matvecTol = app.solversparam[2];
     common.solverparams.PTCparam = app.solversparam[3];
+    // Optional Newton GMRES schedule (NewtonGMRESfirst/NewtonGMRESgrowth): a marked trailer after
+    // any user extras (newton_gmres_cap.hpp); app.bin files without the marker carry no schedule.
+    {
+        const exasim::NewtonGmresCap schedule = exasim::decodeNewtonGmres(app.solversparam, (long long)app.nsize[7]);
+        common.solverparams.newtonGmresFirst = schedule.first;
+        common.solverparams.newtonGmresGrowth = schedule.growth;
+        if (schedule.enabled() && common.spatialScheme != 1)
+            error("NewtonGMRESfirst/NewtonGMRESgrowth are supported only by the HDG Newton solver (not LDG)");
+    }
     if (common.timeparams.tdep==1)
         common.timestate.time = app.factor[0];
     common.physicsparams.rampFactor = 1.0;   // Ramp factor for artificial viscosity flux

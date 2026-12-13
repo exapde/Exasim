@@ -8,6 +8,7 @@
 #define __NONLINEARSOLVER
 
 #include "nonlinearsolver.h"
+#include "newton_gmres_cap.hpp"
 #include <cmath>
 
 template <class M>
@@ -269,8 +270,20 @@ SolveStatus CNonlinearSolver<M>::NewtonSolver(ofstream &out, Int N, Int spatialS
       }
     }
 
+    // Optional GMRES schedule over the Newton iterations (NewtonGMRESfirst/NewtonGMRESgrowth);
+    // the configured limit is restored on every return.
+    const exasim::NewtonGmresCap gmresCap = exasim::NewtonGmresCap::make(
+        disc.common.solverparams.newtonGmresFirst, disc.common.solverparams.newtonGmresGrowth);
+    exasim::GmresLimitRestore gmresLimit(disc.common.solverparams.linearSolverMaxIter);
+
     // use PTC to solve the system: R(u) = 0
     for (it=0; it<maxit; it++) {
+
+        if (gmresCap.enabled()) {
+          disc.common.solverparams.linearSolverMaxIter = gmresCap.limit(gmresLimit.nominal, it);
+          if (disc.common.mpiRank==0 && disc.common.solverparams.linearSolverMaxIter < gmresLimit.nominal)
+            cout<<"Newton Iteration: "<<it+1<<",  GMRES iteration cap: "<<disc.common.solverparams.linearSolverMaxIter<<endl;
+        }
 
         // solve the linear system:  J(u) x = -R(u)
         solv.linearSolve(residual, assembler, disc, prec, out, N, spatialScheme, it, backend);

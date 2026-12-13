@@ -126,6 +126,8 @@ derived from mesh/model preprocessing rather than typically written by hand in
 | `NLMatrixType` | int | `0` | No | Nonlinear matrix selector. |
 | `linearsolver` | int | `0` | No | Linear solver selector. |
 | `GMRESiter` | int | `200` | No | Maximum GMRES iterations. |
+| `NewtonGMRESfirst` | int | `0` | No | GMRES iteration cap for the first Newton iteration of each nonlinear solve, an integer in [1, 100000]; `0` disables the schedule. Never exceeds `GMRESiter`. Native HDG Newton solver only: LDG (PTC) and coupled HDG/LDG solves reject a nonzero value. |
+| `NewtonGMRESgrowth` | float | `0.0` | No | With `NewtonGMRESfirst = B`, caps Newton iteration `k` at `ceil(B*G^k)` GMRES iterations, `G` in (1, 1000]; `0` caps only the first iteration. Stored in `app.bin` as a marked trailer after any `solversparam` extras, so files written without a schedule are unchanged. |
 | `GMRESrestart` | int | `25` | No | GMRES restart length in Text2Code defaults. |
 | `GMRESortho` | int | `0` | No | Orthogonalization selector. |
 | `GMREStol` | float | `1e-3` | No | Linear solver tolerance. |

@@ -37,7 +37,7 @@ function interactiongraph(pde, mesh, interaction)
         end
         push!(values,9+length(maps[1])+length(maps[2]),domains[1]-1,domains[2]-1,1); append!(values,endpoints[1]); append!(values,endpoints[2])
     end
-    controls=(:temporalscheme,:torder,:nstage,:dt,:NLiter,:NLtol,:linearsolver,:linearsolvertol,:GMRESrestart,:GMRESortho,:linearsolveriter,:preconditioner)
+    controls=(:temporalscheme,:torder,:nstage,:dt,:NLiter,:NLtol,:linearsolver,:linearsolvertol,:GMRESrestart,:GMRESortho,:linearsolveriter,:preconditioner,:NewtonGMRESfirst,:NewtonGMRESgrowth)
     for d=2:n, key in controls
         isequal(getproperty(pde[1],key),getproperty(pde[d],key)) || error("interaction graph requires identical solver control $key on every domain.")
     end

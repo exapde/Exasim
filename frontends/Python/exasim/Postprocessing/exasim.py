@@ -373,7 +373,12 @@ def _writeapp_template(app):
     template['flag'] = numpy.asarray(template['flag']).reshape(-1, order='F')[21:]
     template['problem'] = numpy.asarray(template['problem']).reshape(-1, order='F')[35:]
     template['factor'] = numpy.asarray(template['factor']).reshape(-1, order='F')[5:]
-    template['solversparam'] = numpy.asarray(template['solversparam']).reshape(-1, order='F')[4:]
+    # 4 fixed solversparam values, then user extras, then the optional Newton GMRES
+    # schedule trailer [first, growth, -9876543] (re-added by writeapp).
+    sp = numpy.asarray(template['solversparam']).reshape(-1, order='F')
+    if sp.size >= 7 and sp[-1] == -9876543.0:
+        sp = sp[:-3]
+    template['solversparam'] = sp[4:]
     return template
 
 

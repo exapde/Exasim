@@ -348,7 +348,13 @@ function writeapptemplate(app)
     template.flag = reshape(template.flag[22:end], 1, :);
     template.problem = reshape(template.problem[36:end], 1, :);
     template.factor = reshape(template.factor[6:end], 1, :);
-    template.solversparam = reshape(template.solversparam[5:end], 1, :);
+    # 4 fixed solversparam values, user extras, then the optional Newton GMRES
+    # schedule trailer [first, growth, -9876543] (re-added by writeapp).
+    sp = vec(template.solversparam);
+    if length(sp) >= 7 && sp[end] == -9876543.0
+        sp = sp[1:end-3];
+    end
+    template.solversparam = reshape(sp[5:end], 1, :);
     return template;
 end
 

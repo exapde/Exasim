@@ -121,6 +121,8 @@ def initializepde(version):
     pde['linearsolver'] = 0;
     pde['NLiter'] = 20;
     pde['linearsolveriter'] = 200;
+    pde['NewtonGMRESfirst'] = 0;  # GMRES cap for Newton iteration 0 (0: off)
+    pde['NewtonGMRESgrowth'] = 0.0;  # growth of that cap per Newton iteration (0: off)
     pde['GMRESrestart'] = 100;
     pde['GMRESortho'] = 0;
     pde['preconditioner'] = 1;

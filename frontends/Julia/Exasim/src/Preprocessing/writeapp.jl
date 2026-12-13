@@ -38,7 +38,12 @@ if !(app.interfacetype in (0, 1))
 end
 app.problem = [app.hybrid appname app.temporalscheme app.torder app.nstage app.convStabMethod app.diffStabMethod app.rotatingFrame app.viscosityModel app.SGSmodel app.ALE app.AV app.linearsolver app.NLiter app.linearsolveriter app.GMRESrestart app.RBdim app.saveSolFreq app.saveSolOpt app.timestepOffset app.stgNmode app.saveSolBouFreq ibs1 app.dae_steps app.saveResNorm app.AVsmoothingInter app.frozenAVflag app.ppdegree app.coupledinterface app.coupledcondition app.coupledboundarycondition app.AVdistfunction app.stgchem app.uniformrefinementlevel app.interfacetype app.problem];
 app.factor = [app.time app.dae_alpha app.dae_beta app.dae_gamma app.dae_epsilon app.factor];
-app.solversparam = [app.NLtol app.linearsolvertol app.matvectol app.NLparam app.solversparam];
+# Optional Newton GMRES schedule: a marked trailer [first, growth, -9876543] after any
+# user extras, written only when configured (backend/Solution/newton_gmres_cap.hpp).
+ngfirst = isdefined(app, :NewtonGMRESfirst) ? app.NewtonGMRESfirst : 0;
+nggrowth = isdefined(app, :NewtonGMRESgrowth) ? app.NewtonGMRESgrowth : 0.0;
+ngtrailer = (ngfirst != 0 || nggrowth != 0) ? [ngfirst nggrowth -9876543.0] : zeros(1, 0);
+app.solversparam = [app.NLtol app.linearsolvertol app.matvectol app.NLparam reshape(app.solversparam, 1, :) ngtrailer];
 
 ndims = zeros(40,1);
 ndims[1] = app.mpiprocs;  # number of processors

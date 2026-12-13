@@ -84,6 +84,8 @@ mutable struct PDEStruct
     linearsolver::IntP; # flag for linear solver (GMRES default)
     NLiter::IntP; # maximum number of nonlinear iterations
     linearsolveriter::IntP; # maximum number of linear iterations
+    NewtonGMRESfirst::IntP; # GMRES cap for Newton iteration 0 (0: off)
+    NewtonGMRESgrowth::FloatP; # growth of that cap per Newton iteration (0: off)
     GMRESrestart::IntP; # number of GMRES restarts
     GMRESortho::IntP; # GMRES orthogonalization method
     preconditioner::IntP; # flag for preconditioner method
@@ -309,6 +311,8 @@ function initializepde(version)
     pde.linearsolver = 0;
     pde.NLiter = 20;
     pde.linearsolveriter = 200;
+    pde.NewtonGMRESfirst = 0;
+    pde.NewtonGMRESgrowth = 0.0;
     pde.GMRESrestart = 100;
     pde.GMRESortho = 0;
     pde.preconditioner = 1;
